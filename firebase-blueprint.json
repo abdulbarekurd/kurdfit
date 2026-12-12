@@ -1,0 +1,333 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user fitness, keto, VIP, privacy, and mascot state profile isolated to owner and admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 16000 },
+        "bioKu": { "type": "string", "maxLength": 240 },
+        "dialect": { "type": "string", "enum": ["sorani", "badini"], "maxLength": 16 },
+        "weightKg": { "type": "number" },
+        "targetWeightKg": { "type": "number" },
+        "heightCm": { "type": "number" },
+        "age": { "type": "integer" },
+        "gender": { "type": "string", "enum": ["male", "female"], "maxLength": 16 },
+        "activityLevel": { "type": "string", "maxLength": 40 },
+        "goal": { "type": "string", "enum": ["keto_cut", "muscle_gain", "maintain", "fasting"], "maxLength": 32 },
+        "dailyCalorieGoal": { "type": "integer" },
+        "dailyNetCarbLimit": { "type": "integer" },
+        "dailyWaterGoalMl": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "freeAiChatsUsed": { "type": "integer" },
+        "vipStatus": { "type": "string", "enum": ["free", "pending", "active"], "maxLength": 16 },
+        "vipPlan": { "type": "string", "maxLength": 40 },
+        "vipActivatedAtMs": { "type": "integer" },
+        "vipExpiresAtMs": { "type": "integer" },
+        "vipCelebrated": { "type": "boolean" },
+        "vipExpiryNotifiedForMs": { "type": "integer" },
+        "trialExpiredNotified": { "type": "boolean" },
+        "trialRevoked": { "type": "boolean" },
+        "hideProfileFromOthers": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["user", "admin"], "maxLength": 16 },
+        "mascotStyle": { "type": "string", "enum": ["panda", "blob", "tiger"], "maxLength": 16 },
+        "mascotPokes": { "type": "integer" },
+        "ramadanMode": { "type": "boolean" },
+        "customTheme": { "type": "string", "enum": ["cyber", "gold", "amethyst", "crimson"], "maxLength": 16 },
+        "trialStartedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "dialect", "role", "vipStatus", "freeAiChatsUsed", "createdAt", "updatedAt"]
+    },
+    "DailyLog": {
+      "title": "DailyLog",
+      "description": "User daily nutrition, hydration, sleep, fasting, and biometric check-in.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "calories": { "type": "integer" },
+        "protein": { "type": "integer" },
+        "fat": { "type": "integer" },
+        "netCarbs": { "type": "integer" },
+        "waterMl": { "type": "integer" },
+        "weightKg": { "type": "number" },
+        "sleepHours": { "type": "number" },
+        "moodScore": { "type": "integer" },
+        "ketonesMmol": { "type": "number" },
+        "glucoseMgDl": { "type": "integer" },
+        "fastingHours": { "type": "number" },
+        "workoutsCount": { "type": "integer" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateKey", "calories", "waterMl", "updatedAt"]
+    },
+    "MealEntry": {
+      "title": "MealEntry",
+      "description": "Logged Kurdish or keto meal entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameKu": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "calories": { "type": "integer" },
+        "protein": { "type": "integer" },
+        "fat": { "type": "integer" },
+        "netCarbs": { "type": "integer" },
+        "mealType": { "type": "string", "enum": ["breakfast", "lunch", "dinner", "snack", "suhoor", "iftar"], "maxLength": 24 },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "isKeto": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "nameKu", "calories", "protein", "fat", "netCarbs", "mealType", "dateKey", "isKeto", "createdAt"]
+    },
+    "AiPlanEntry": {
+      "title": "AiPlanEntry",
+      "description": "Saved AI assistant responses, food scans, or workout/meal plans.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["chat", "meal_plan", "workout_plan", "food_scan"], "maxLength": 24 },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "response": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "prompt", "response", "createdAt"]
+    },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "VIP subscription payment confirmation across 7 Iraqi/Kurdistan payment methods.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "planId": { "type": "string", "enum": ["monthly_lite", "quarterly_pro", "yearly_vip"], "maxLength": 32 },
+        "originalAmountIqd": { "type": "integer" },
+        "discountCode": { "type": "string", "maxLength": 32 },
+        "discountAmountIqd": { "type": "integer" },
+        "amountIqd": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["fastpay", "fib", "zaincash", "asiahawala", "bank_transfer", "card", "digital_link"], "maxLength": 32 },
+        "transactionRef": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 500 },
+        "receiptImageData": { "type": "string", "maxLength": 220000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"], "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "planId", "amountIqd", "paymentMethod", "transactionRef", "status", "createdAt", "updatedAt"]
+    },
+    "DiscountCode": {
+      "title": "DiscountCode",
+      "description": "Admin-managed subscription promo/discount codes with validity window, usage cap, and redemption analytics.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[A-Z0-9_-]{2,32}$" },
+        "discountType": { "type": "string", "enum": ["percent", "fixed"], "maxLength": 16 },
+        "discountValue": { "type": "integer" },
+        "startsAtMs": { "type": "integer" },
+        "expiresAtMs": { "type": "integer" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "descriptionKu": { "type": "string", "maxLength": 200 },
+        "lastRedemptionPaymentId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "discountType", "discountValue", "startsAtMs", "expiresAtMs", "maxUses", "usedCount", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "GogginsProfileState": {
+      "title": "GogginsProfileState",
+      "description": "Private user David Goggins Mode onboarding, age-calibrated goals, discipline streak, Cookie Jar, and progression metrics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "age": { "type": "integer" },
+        "fitnessLevel": { "type": "string", "enum": ["beginner", "intermediate", "advanced"], "maxLength": 24 },
+        "goal": { "type": "string", "enum": ["endurance", "fat_loss", "mental_strength"], "maxLength": 32 },
+        "welcomeSeen": { "type": "boolean" },
+        "onboardingCompleted": { "type": "boolean" },
+        "baselinePhotoId": { "type": "string", "maxLength": 128 },
+        "baselinePhotoAtMs": { "type": "integer" },
+        "noHalfReps": { "type": "boolean" },
+        "streakDays": { "type": "integer" },
+        "lastActiveDateKey": { "type": "string", "maxLength": 10 },
+        "totalVerifiedReps": { "type": "integer" },
+        "totalWorkoutMinutes": { "type": "integer" },
+        "totalDistanceKm": { "type": "number" },
+        "bootcampDay": { "type": "integer" },
+        "disciplineRank": { "type": "string", "maxLength": 80 },
+        "completedFeatureIds": { "type": "array" },
+        "cookieJarNotes": { "type": "array" },
+        "fearJournalEntries": { "type": "array" },
+        "accountabilityMirrorNote": { "type": "string", "maxLength": 1000 },
+        "selfContractText": { "type": "string", "maxLength": 1000 },
+        "weaknessTrackerText": { "type": "string", "maxLength": 1000 },
+        "customWorkoutPlanJson": { "type": "string", "maxLength": 4000 },
+        "waistCm": { "type": "number" },
+        "chestCm": { "type": "number" },
+        "armCm": { "type": "number" },
+        "weightKg": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "age", "fitnessLevel", "goal", "onboardingCompleted", "updatedAt"]
+    },
+    "GogginsPhoto": {
+      "title": "GogginsPhoto",
+      "description": "Strictly private owner-only baseline and progress transformation photos.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["baseline", "progress"], "maxLength": 16 },
+        "imageData": { "type": "string", "maxLength": 220000 },
+        "noteKu": { "type": "string", "maxLength": 300 },
+        "weightKg": { "type": "number" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "capturedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "kind", "imageData", "dateKey", "capturedAtMs", "createdAt"]
+    },
+    "GogginsWorkoutSession": {
+      "title": "GogginsWorkoutSession",
+      "description": "Camera-tracked and challenge workout sessions inside David Goggins Mode.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "exerciseId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "exerciseTitleKu": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "reps": { "type": "integer" },
+        "durationSec": { "type": "integer" },
+        "accuracyPct": { "type": "integer" },
+        "strictMode": { "type": "boolean" },
+        "cameraUsed": { "type": "boolean" },
+        "distanceKm": { "type": "number" },
+        "notesKu": { "type": "string", "maxLength": 400 },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "exerciseId", "exerciseTitleKu", "reps", "durationSec", "accuracyPct", "strictMode", "cameraUsed", "dateKey", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Shared real-time public announcements and targeted alerts.",
+      "type": "object",
+      "properties": {
+        "titleKu": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "bodyKu": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "category": { "type": "string", "enum": ["public", "vip", "system", "admin_alert"], "maxLength": 24 },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleKu", "bodyKu", "category", "targetUid", "createdBy", "createdAt"]
+    },
+    "ReadNotification": {
+      "title": "ReadNotification",
+      "description": "Per-user read receipt for notifications.",
+      "type": "object",
+      "properties": {
+        "notifId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "readAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notifId", "readAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Public-safe Kurdish fitness Q&A and success stories without PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorPhotoURL": { "type": "string", "maxLength": 16000 },
+        "authorIsVip": { "type": "boolean" },
+        "category": { "type": "string", "enum": ["story", "question"], "maxLength": 16 },
+        "titleKu": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "bodyKu": { "type": "string", "minLength": 2, "maxLength": 1500 },
+        "likesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "authorName", "category", "titleKu", "bodyKu", "likesCount", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public-safe member card and weekly XP leaderboard record without email or PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 16000 },
+        "isVip": { "type": "boolean" },
+        "hideProfile": { "type": "boolean" },
+        "bioKu": { "type": "string", "maxLength": 240 },
+        "goalKu": { "type": "string", "maxLength": 80 },
+        "xp": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "level": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "xp", "streakDays", "level", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only and admin user profile with PII isolation and RBAC protection."
+    },
+    "/users/{userId}/dailyLogs/{logId}": {
+      "schema": { "$ref": "#/entities/DailyLog" },
+      "description": "Daily health and nutrition logs owned by the user."
+    },
+    "/users/{userId}/meals/{mealId}": {
+      "schema": { "$ref": "#/entities/MealEntry" },
+      "description": "Logged Kurdish and keto meals owned by the user."
+    },
+    "/users/{userId}/aiPlans/{planId}": {
+      "schema": { "$ref": "#/entities/AiPlanEntry" },
+      "description": "Saved AI assistant plans and food analyses."
+    },
+    "/users/{userId}/readNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/ReadNotification" },
+      "description": "Per-user notification read states."
+    },
+    "/users/{userId}/gogginsState/{stateId}": {
+      "schema": { "$ref": "#/entities/GogginsProfileState" },
+      "description": "Private David Goggins Mode onboarding, age calibration, Cookie Jar, and discipline state."
+    },
+    "/users/{userId}/gogginsPhotos/{photoId}": {
+      "schema": { "$ref": "#/entities/GogginsPhoto" },
+      "description": "Strictly owner-only private baseline and transformation progress photos."
+    },
+    "/users/{userId}/gogginsWorkouts/{workoutId}": {
+      "schema": { "$ref": "#/entities/GogginsWorkoutSession" },
+      "description": "Private camera-tracked and challenge workout history."
+    },
+    "/discount_codes/{codeId}": {
+      "schema": { "$ref": "#/entities/DiscountCode" },
+      "description": "Admin-managed discount codes with atomic redemption verification."
+    },
+    "/payment_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "VIP payment confirmation requests with optional validated discount code breakdown."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Shared public announcements and targeted alerts synced with Admin Control."
+    },
+    "/community_posts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Community success stories and Q&A forum posts."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public weekly XP, streak, and VIP-privacy-aware member directory."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "ZindooFit — ژیریی لەشجوانی و کیتۆ",
+  "description": "پلاتفۆرمی تەواوی لەشجوانی، ڕێجیمی کیتۆ، ژمێرەری خواردنە کوردییەکان و ڕاهێنەری زیرەک بە کوردی",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

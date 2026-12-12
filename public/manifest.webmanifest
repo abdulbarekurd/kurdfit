@@ -1,0 +1,21 @@
+{
+  "name": "کوردفیت — ژیریی لەشجوانی و کیتۆ",
+  "short_name": "KurdFit",
+  "description": "پلاتفۆرمی تەواوی لەشجوانی، ڕێجیمی کیتۆ، ژمێرەری خواردنە کوردییەکان و ڕاهێنەری زیرەک بە کوردیی سۆرانی و بادینی.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "dir": "rtl",
+  "lang": "ckb",
+  "background_color": "#070A0F",
+  "theme_color": "#070A0F",
+  "icons": [
+    {
+      "src": "./assets/aistudio/Gemini_Generated_Image_c2njduc2njduc2nj__1__dfe132e1.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

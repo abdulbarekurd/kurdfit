@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ckb" dir="rtl" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      (function () {
+        try {
+          var w = window;
+          var ownDesc = Object.getOwnPropertyDescriptor(w, 'fetch');
+          var protoDesc =
+            typeof Window !== 'undefined' && Window.prototype
+              ? Object.getOwnPropertyDescriptor(Window.prototype, 'fetch')
+              : undefined;
+          var desc = ownDesc || protoDesc;
+          if (desc && desc.get && !desc.set && (!ownDesc || ownDesc.configurable)) {
+            var currentFetch = typeof w.fetch === 'function' ? w.fetch.bind(w) : desc.get.call(w);
+            Object.defineProperty(w, 'fetch', {
+              get: function () {
+                return currentFetch;
+              },
+              set: function (nextFetch) {
+                if (typeof nextFetch === 'function') {
+                  currentFetch = nextFetch;
+                }
+              },
+              configurable: true,
+              enumerable: desc.enumerable !== false,
+            });
+          }
+
+          var isExt = function (val) {
+            return typeof val === 'string' && val.indexOf('chrome-extension://') !== -1;
+          };
+          w.addEventListener(
+            'error',
+            function (e) {
+              var stack = e && e.error && e.error.stack ? String(e.error.stack) : '';
+              var msg = e && e.message ? String(e.message) : '';
+              if (isExt(e && e.filename) || isExt(stack) || (msg.indexOf('property fetch') !== -1 && isExt(stack))) {
+                e.preventDefault();
+                if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+              }
+            },
+            true
+          );
+          w.addEventListener(
+            'unhandledrejection',
+            function (e) {
+              var reason = e && e.reason;
+              var stack = reason && reason.stack ? String(reason.stack) : '';
+              if (isExt(stack)) {
+                e.preventDefault();
+                if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+              }
+            },
+            true
+          );
+        } catch (_ignore) {}
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#070A0F" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>کوردفیت — ژیریی لەشجوانی و کیتۆ</title>
+    <meta name="description" content="پلاتفۆرمی تەواوی لەشجوانی، ڕێجیمی کیتۆ، ژمێرەری خواردنە کوردییەکان و ڕاهێنەری زیرەک بە کوردیی ناوەندی و بادینی." />
+    <meta property="og:title" content="کوردفیت — ژیریی لەشجوانی و کیتۆ" />
+    <meta property="og:description" content="١٠٠ تایبەتمەندیی لەشجوانی، ١٩٦+ خواردنی کوردی و کیتۆ، ڕاهێنەری زیرەک و چاودێری تەندروستی." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" href="./assets/aistudio/Gemini_Generated_Image_c2njduc2njduc2nj__1__dfe132e1.png" />
+    <link rel="apple-touch-icon" href="./assets/aistudio/Gemini_Generated_Image_c2njduc2njduc2nj__1__dfe132e1.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-[#070A0F] text-slate-100 antialiased selection:bg-lime-400/30 selection:text-lime-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

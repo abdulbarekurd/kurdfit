@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { GogginsFitnessLevel, GogginsGoal } from '../types/zindoofit';
 import { getAgeCalibration } from '../data/goggins100Features';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 interface GogginsOnboardingModalProps {
   open: boolean;
@@ -219,6 +220,7 @@ export const GogginsOnboardingModal: React.FC<GogginsOnboardingModalProps> = ({
         {/* Top Progress Header */}
         <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
           <div className="flex items-center gap-2.5">
+            <KurdFitLogoBadge size="xs" />
             <span className="w-9 h-9 rounded-xl bg-orange-500/20 border border-orange-400/50 flex items-center justify-center text-orange-400">
               <Flame className="w-5 h-5" aria-hidden="true" />
             </span>

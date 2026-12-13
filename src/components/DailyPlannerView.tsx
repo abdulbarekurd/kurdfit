@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { DailyLog, UserProfile } from '../types/zindoofit';
 import { useTr } from '../context/DialectContext';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 interface DailyPlannerViewProps {
   profile: UserProfile | null;
@@ -173,10 +174,10 @@ export const DailyPlannerView: React.FC<DailyPlannerViewProps> = ({
     setSavingJournal(true);
     try {
       await onUpdateLog({
-        weightKg: Math.min(400, Math.max(20, Number(logWeight) || 75)),
-        sleepHours: Math.min(24, Math.max(0, Number(sleepHours) || 7)),
-        moodScore: Math.min(10, Math.max(1, Math.round(Number(moodScore) || 8))),
-        ketonesMmol: Math.min(15, Math.max(0, Number(ketonesMmol) || 1)),
+        weightKg: Math.min(400, Math.max(0, Number(logWeight) || 0)),
+        sleepHours: Math.min(24, Math.max(0, Number(sleepHours) || 0)),
+        moodScore: Math.min(10, Math.max(0, Math.round(Number(moodScore) || 0))),
+        ketonesMmol: Math.min(15, Math.max(0, Number(ketonesMmol) || 0)),
         notes: notes.slice(0, 500),
       });
       setSavedNotice(
@@ -194,10 +195,13 @@ export const DailyPlannerView: React.FC<DailyPlannerViewProps> = ({
     <div className="space-y-6">
       {/* Header Banner */}
       <div className="luxury-card royal-shimmer rounded-3xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
-            <CalendarClock className="w-4 h-4" aria-hidden="true" />
-            {tr('ستۆدیۆی پلاندانەری ڕۆژانە و پێوانەی جەستە', 'ستۆدیۆیا پلاندانانا ڕۆژانە و پیڤانا لەشی')}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <KurdFitLogoBadge size="sm" />
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+              <CalendarClock className="w-4 h-4" aria-hidden="true" />
+              {tr('ستۆدیۆی پلاندانەری ڕۆژانە و پێوانەی جەستە', 'ستۆدیۆیا پلاندانانا ڕۆژانە و پیڤانا لەشی')}
+            </div>
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold luxury-gradient-text">
             {tr('خشتەی ڕۆژانەت دابڕێژە و ئامانجەکان ڕێک بخە', 'خشتەیێ ڕۆژانە یێ خۆ دارێژە و ئارمانجان ڕێک بێخە')}

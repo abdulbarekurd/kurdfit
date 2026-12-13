@@ -1,7 +1,18 @@
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { TacticalActivityMode, TacticalRunSession } from '../types/tactical';
+import { APP_MEDIA } from '../assets/media';
 import { computeElevationLossM, formatDurationKu } from './tacticalTelemetry';
+
+function loadLogoImage(): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = APP_MEDIA.kurdfitLogo;
+  });
+}
 
 const ACTIVITY_LABEL_KU: Record<TacticalActivityMode, string> = {
   run: 'ڕاکردن (GPS)',
@@ -326,41 +337,58 @@ export async function downloadRunPdfReport(
       ? session.elevationLossM
       : computeElevationLossM(session.points);
 
+  // Preload KurdFit Brand Logo
+  const logoImg = await loadLogoImage();
+
   // Header Card
   ctx.save();
-  roundRectPath(ctx, 48, 44, width - 96, 178, 22);
+  roundRectPath(ctx, 48, 44, width - 96, 186, 22);
   ctx.fillStyle = '#0B1018';
   ctx.fill();
   ctx.strokeStyle = 'rgba(163, 230, 53, 0.38)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
+  if (logoImg) {
+    ctx.save();
+    roundRectPath(ctx, width - 148, 74, 80, 80, 16);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.95)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.clip();
+    ctx.drawImage(logoImg, width - 142, 80, 68, 68);
+    ctx.restore();
+  }
+
+  const headerTextRightX = logoImg ? width - 166 : width - 78;
   ctx.direction = 'rtl';
   ctx.textAlign = 'right';
   ctx.fillStyle = '#A3E635';
-  ctx.font = '800 32px Vazirmatn, sans-serif';
-  ctx.fillText('کوردفیت — ڕاپۆڕتی فەرمیی ڕاکردن و GPS', width - 78, 102);
+  ctx.font = '800 30px Vazirmatn, sans-serif';
+  ctx.fillText('کوردفیت — ڕاپۆڕتی فەرمیی ڕاکردن و GPS', headerTextRightX, 98);
 
   ctx.fillStyle = '#F8FAFC';
-  ctx.font = '700 24px Vazirmatn, sans-serif';
-  ctx.fillText(session.titleKu, width - 78, 146);
+  ctx.font = '700 22px Vazirmatn, sans-serif';
+  ctx.fillText(session.titleKu, headerTextRightX, 138);
 
   ctx.fillStyle = '#94A3B8';
-  ctx.font = '500 18px Vazirmatn, sans-serif';
+  ctx.font = '500 17px Vazirmatn, sans-serif';
   ctx.fillText(
-    `جەنگاوەر: ${warriorName}  ·  چالاکی: ${ACTIVITY_LABEL_KU[session.activityMode] || 'ڕاکردن'}  ·  کۆد: ${session.id}`,
-    width - 78,
-    186
+    `جەنگاوەر: ${warriorName}  ·  چالاکی: ${ACTIVITY_LABEL_KU[session.activityMode] || 'ڕاکردن'}  ·  شوێنی ڕاکردن: ${session.locationNameKu || 'دیارینەکراو'}`,
+    headerTextRightX,
+    176
   );
 
   // Date & Start/End box on left of header
   ctx.textAlign = 'left';
   ctx.fillStyle = '#E2E8F0';
   ctx.font = '700 18px Vazirmatn, sans-serif';
-  ctx.fillText(`ڕێکەوت: ${dateDisplayStr}`, 78, 102);
+  ctx.fillText(`ڕێکەوت: ${dateDisplayStr}`, 78, 98);
   ctx.fillStyle = '#38BDF8';
   ctx.font = '600 18px Vazirmatn, sans-serif';
-  ctx.fillText(`دەستپێک: ${startTimeStr}   |   کۆتایی: ${endTimeStr}`, 78, 142);
+  ctx.fillText(`دەستپێک: ${startTimeStr}   |   کۆتایی: ${endTimeStr}`, 78, 138);
   ctx.fillStyle = session.points.length > 1 ? '#A3E635' : '#F59E0B';
   ctx.font = '700 16px Vazirmatn, sans-serif';
   ctx.fillText(
@@ -368,7 +396,7 @@ export async function downloadRunPdfReport(
       ? `پشتڕاستکراوە بە GPS (${session.points.length} خاڵ)`
       : `خاڵە تۆمارکراوەکان: ${session.points.length}`,
     78,
-    184
+    178
   );
   ctx.restore();
 
@@ -403,8 +431,14 @@ export async function downloadRunPdfReport(
     },
     {
       label: 'لێدانی دڵ و هەوڵ',
-      value: `${session.avgHr} / ${session.maxHr} BPM`,
-      sub: `تێکڕا / بەرزترین ئاست`,
+      value:
+        session.avgHr === 0 && session.maxHr === 0
+          ? 'نەپێوراوە'
+          : `${session.avgHr} / ${session.maxHr} BPM`,
+      sub:
+        session.avgHr === 0 && session.maxHr === 0
+          ? 'بێ سێنسەری دڵ'
+          : `تێکڕا / بەرزترین ئاست`,
       accent: '#EF4444',
     },
     {
@@ -491,7 +525,7 @@ export async function downloadRunPdfReport(
   );
   ctx.textAlign = 'left';
   ctx.font = '600 15px monospace';
-  ctx.fillText(`ZindFit-Report-${dateKey}.pdf`, 48, height - 36);
+  ctx.fillText(`KurdFit-Report-${dateKey}.pdf`, 48, height - 36);
   ctx.restore();
 
   const imgData = canvas.toDataURL('image/png');
@@ -505,7 +539,7 @@ export async function downloadRunPdfReport(
   const pdfH = pdf.internal.pageSize.getHeight();
   pdf.addImage(imgData, 'PNG', 0, 0, pdfW, pdfH, undefined, 'FAST');
 
-  const filename = `ZindFit-Report-${dateKey}.pdf`;
+  const filename = `KurdFit-Report-${dateKey}.pdf`;
   pdf.save(filename);
   return filename;
 }

@@ -62,7 +62,7 @@ service cloud.firestore {
       return val is string && val.size() <= 220000 && val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$');
     }
 
-    // Server-verified VIP or non-revoked active 7-day trial check on a UserProfile map
+    // Server-verified VIP, non-revoked active 7-day trial, or 100-pushup Pro reward check on a UserProfile map
     function hasActiveVipOrTrialData(userData) {
       return (
         userData.vipStatus == 'active' &&
@@ -72,12 +72,73 @@ service cloud.firestore {
         'trialStartedAt' in userData &&
         userData.trialStartedAt is timestamp &&
         request.time.toMillis() < userData.trialStartedAt.toMillis() + 604800000
+      ) || (
+        'pushupProExpiresAtMs' in userData &&
+        userData.pushupProExpiresAtMs is int &&
+        request.time.toMillis() < userData.pushupProExpiresAtMs
       );
     }
 
     function hasActiveVipInUsersDoc(uid) {
       return exists(/databases/$(database)/documents/users/$(uid)) &&
         hasActiveVipOrTrialData(get(/databases/$(database)/documents/users/$(uid)).data);
+    }
+
+    function maxBaseProExpiryMs(userData) {
+      return (
+        'pushupProExpiresAtMs' in userData &&
+        userData.pushupProExpiresAtMs > request.time.toMillis() &&
+        (
+          !('trialStartedAt' in userData && userData.trialStartedAt is timestamp && !('trialRevoked' in userData && userData.trialRevoked == true)) ||
+          userData.pushupProExpiresAtMs >= userData.trialStartedAt.toMillis() + 604800000
+        )
+      )
+        ? userData.pushupProExpiresAtMs
+        : (
+          !('trialRevoked' in userData && userData.trialRevoked == true) &&
+          'trialStartedAt' in userData &&
+          userData.trialStartedAt is timestamp &&
+          userData.trialStartedAt.toMillis() + 604800000 > request.time.toMillis()
+            ? (userData.trialStartedAt.toMillis() + 604800000)
+            : request.time.toMillis()
+        );
+    }
+
+    function isValidPushupProClaim(userId) {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'pushupProExpiresAtMs',
+          'pushupProLastClaimAtMs',
+          'pushupProBonusCount',
+          'lastPushupRewardWorkoutId',
+          'customTheme',
+          'updatedAt'
+        ]) &&
+        'pushupProExpiresAtMs' in incoming() &&
+        'pushupProLastClaimAtMs' in incoming() &&
+        'pushupProBonusCount' in incoming() &&
+        'lastPushupRewardWorkoutId' in incoming() &&
+        isValidId(incoming().lastPushupRewardWorkoutId) &&
+        !(
+          'lastPushupRewardWorkoutId' in existing() &&
+          existing().lastPushupRewardWorkoutId == incoming().lastPushupRewardWorkoutId
+        ) &&
+        (
+          !('pushupProLastClaimAtMs' in existing()) ||
+          existing().pushupProLastClaimAtMs == 0 ||
+          request.time.toMillis() >= existing().pushupProLastClaimAtMs + 43200000
+        ) &&
+        incoming().pushupProLastClaimAtMs >= request.time.toMillis() - 120000 &&
+        incoming().pushupProLastClaimAtMs <= request.time.toMillis() + 120000 &&
+        incoming().pushupProBonusCount == (('pushupProBonusCount' in existing() ? existing().pushupProBonusCount : 0) + 1) &&
+        incoming().pushupProExpiresAtMs >= request.time.toMillis() + 604680000 &&
+        incoming().pushupProExpiresAtMs <= maxBaseProExpiryMs(existing()) + 604920000 &&
+        existsAfter(/databases/$(database)/documents/users/$(userId)/gogginsWorkouts/$(incoming().lastPushupRewardWorkoutId)) &&
+        getAfter(/databases/$(database)/documents/users/$(userId)/gogginsWorkouts/$(incoming().lastPushupRewardWorkoutId)).data.userId == userId &&
+        getAfter(/databases/$(database)/documents/users/$(userId)/gogginsWorkouts/$(incoming().lastPushupRewardWorkoutId)).data.exerciseId == 'pushups' &&
+        getAfter(/databases/$(database)/documents/users/$(userId)/gogginsWorkouts/$(incoming().lastPushupRewardWorkoutId)).data.cameraUsed == true &&
+        getAfter(/databases/$(database)/documents/users/$(userId)/gogginsWorkouts/$(incoming().lastPushupRewardWorkoutId)).data.reps >= 100 &&
+        getAfter(/databases/$(database)/documents/users/$(userId)/gogginsWorkouts/$(incoming().lastPushupRewardWorkoutId)).data.unbrokenPushups >= 100 &&
+        getAfter(/databases/$(database)/documents/users/$(userId)/gogginsWorkouts/$(incoming().lastPushupRewardWorkoutId)).data.createdAt == request.time;
     }
 
     // --- Validation Blueprints ---
@@ -94,6 +155,7 @@ service cloud.firestore {
           'vipCelebrated', 'vipExpiryNotifiedForMs', 'trialExpiredNotified',
           'trialRevoked', 'hideProfileFromOthers', 'role', 'mascotStyle',
           'mascotPokes', 'ramadanMode', 'customTheme', 'trialStartedAt',
+          'pushupProExpiresAtMs', 'pushupProLastClaimAtMs', 'pushupProBonusCount', 'lastPushupRewardWorkoutId',
           'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
@@ -130,6 +192,10 @@ service cloud.firestore {
         (!('ramadanMode' in data) || data.ramadanMode is bool) &&
         (!('customTheme' in data) || data.customTheme in ['cyber', 'gold', 'amethyst', 'crimson']) &&
         (!('trialStartedAt' in data) || data.trialStartedAt is timestamp) &&
+        (!('pushupProExpiresAtMs' in data) || (data.pushupProExpiresAtMs is int && data.pushupProExpiresAtMs >= 0)) &&
+        (!('pushupProLastClaimAtMs' in data) || (data.pushupProLastClaimAtMs is int && data.pushupProLastClaimAtMs >= 0)) &&
+        (!('pushupProBonusCount' in data) || (data.pushupProBonusCount is int && data.pushupProBonusCount >= 0 && data.pushupProBonusCount <= 1000)) &&
+        (!('lastPushupRewardWorkoutId' in data) || (data.lastPushupRewardWorkoutId is string && data.lastPushupRewardWorkoutId.size() <= 128)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -189,6 +255,23 @@ service cloud.firestore {
         data.keys().hasOnly(['notifId', 'readAt']) &&
         isValidId(data.notifId) &&
         data.readAt is timestamp;
+    }
+
+    function isValidAiDailyQuota(data, userId, dateKey) {
+      return data.keys().hasAll(['userId', 'dateKey', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'userId', 'dateKey', 'ai_assistant', 'food_analyze',
+          'motivation_help', 'drill_sergeant', 'workout_ai', 'updatedAt'
+        ]) &&
+        data.userId == userId &&
+        isValidDateKey(dateKey) &&
+        data.dateKey == dateKey &&
+        (!('ai_assistant' in data) || (data.ai_assistant is int && data.ai_assistant >= 0 && data.ai_assistant <= 30)) &&
+        (!('food_analyze' in data) || (data.food_analyze is int && data.food_analyze >= 0 && data.food_analyze <= 30)) &&
+        (!('motivation_help' in data) || (data.motivation_help is int && data.motivation_help >= 0 && data.motivation_help <= 30)) &&
+        (!('drill_sergeant' in data) || (data.drill_sergeant is int && data.drill_sergeant >= 0 && data.drill_sergeant <= 30)) &&
+        (!('workout_ai' in data) || (data.workout_ai is int && data.workout_ai >= 0 && data.workout_ai <= 30)) &&
+        data.updatedAt is timestamp;
     }
 
     function isValidDiscountCodeId(codeId) {
@@ -313,7 +396,7 @@ service cloud.firestore {
 
     function isValidGogginsWorkout(data, userId) {
       return data.keys().hasAll(['userId', 'exerciseId', 'exerciseTitleKu', 'reps', 'durationSec', 'accuracyPct', 'strictMode', 'cameraUsed', 'dateKey', 'createdAt']) &&
-        data.keys().hasOnly(['userId', 'exerciseId', 'exerciseTitleKu', 'reps', 'durationSec', 'accuracyPct', 'strictMode', 'cameraUsed', 'distanceKm', 'notesKu', 'dateKey', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'exerciseId', 'exerciseTitleKu', 'reps', 'durationSec', 'accuracyPct', 'strictMode', 'cameraUsed', 'unbrokenPushups', 'distanceKm', 'notesKu', 'dateKey', 'createdAt']) &&
         data.userId == userId &&
         data.exerciseId is string && data.exerciseId.size() >= 1 && data.exerciseId.size() <= 64 &&
         data.exerciseTitleKu is string && data.exerciseTitleKu.size() >= 1 && data.exerciseTitleKu.size() <= 140 &&
@@ -322,6 +405,7 @@ service cloud.firestore {
         data.accuracyPct is int && data.accuracyPct >= 0 && data.accuracyPct <= 100 &&
         data.strictMode is bool &&
         data.cameraUsed is bool &&
+        (!('unbrokenPushups' in data) || (data.unbrokenPushups is int && data.unbrokenPushups >= 0 && data.unbrokenPushups <= 10000)) &&
         (!('distanceKm' in data) || (data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 500)) &&
         (!('notesKu' in data) || (data.notesKu is string && data.notesKu.size() <= 400)) &&
         isValidDateKey(data.dateKey) &&
@@ -388,6 +472,10 @@ service cloud.firestore {
         incoming().vipStatus == 'free' &&
         (!('vipExpiresAtMs' in incoming()) || incoming().vipExpiresAtMs == 0) &&
         (!('vipActivatedAtMs' in incoming()) || incoming().vipActivatedAtMs == 0) &&
+        (!('pushupProExpiresAtMs' in incoming()) || incoming().pushupProExpiresAtMs == 0) &&
+        (!('pushupProLastClaimAtMs' in incoming()) || incoming().pushupProLastClaimAtMs == 0) &&
+        (!('pushupProBonusCount' in incoming()) || incoming().pushupProBonusCount == 0) &&
+        (!('lastPushupRewardWorkoutId' in incoming()) || incoming().lastPushupRewardWorkoutId == '') &&
         (!('trialRevoked' in incoming()) || incoming().trialRevoked == false) &&
         (!('hideProfileFromOthers' in incoming()) || incoming().hideProfileFromOthers == false) &&
         (!('customTheme' in incoming()) || incoming().customTheme in ['cyber', 'amethyst', 'crimson']) &&
@@ -401,6 +489,12 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (
           isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().vipStatus == existing().vipStatus &&
+            isValidPushupProClaim(userId)
+          ) ||
           (
             isOwner(userId) &&
             incoming().role == existing().role &&
@@ -432,6 +526,10 @@ service cloud.firestore {
               !('hideProfileFromOthers' in incoming() && incoming().hideProfileFromOthers == true) ||
               hasActiveVipOrTrialData(existing()) ||
               (!('trialStartedAt' in existing()) && !('trialRevoked' in existing() && existing().trialRevoked == true) && 'trialStartedAt' in incoming() && incoming().trialStartedAt == request.time)
+            ) &&
+            (
+              !('freeAiChatsUsed' in existing()) ||
+              incoming().freeAiChatsUsed >= existing().freeAiChatsUsed
             ) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'photoURL', 'bioKu', 'dialect', 'weightKg', 'targetWeightKg',
@@ -495,6 +593,7 @@ service cloud.firestore {
           incoming().readAt == request.time;
         allow delete: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin());
       }
+
       match /gogginsState/{stateId} {
         allow get: if isValidId(userId) && stateId == 'profile' && isOwner(userId);
         allow list: if false;
@@ -531,6 +630,32 @@ service cloud.firestore {
           incoming().createdAt == request.time;
         allow update: if false;
         allow delete: if isValidId(userId) && isValidId(workoutId) && isOwner(userId);
+      }
+
+      match /aiDailyQuotas/{dateKey} {
+        allow get: if isValidId(userId) && isValidDateKey(dateKey) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidDateKey(dateKey) &&
+          isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidAiDailyQuota(incoming(), userId, dateKey) &&
+          (isAdmin() || hasActiveVipInUsersDoc(userId)) &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidDateKey(dateKey) &&
+          isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidAiDailyQuota(incoming(), userId, dateKey) &&
+          (isAdmin() || hasActiveVipInUsersDoc(userId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'ai_assistant', 'food_analyze', 'motivation_help', 'drill_sergeant', 'workout_ai', 'updatedAt'
+          ]) &&
+          (!('ai_assistant' in existing()) || ('ai_assistant' in incoming() && incoming().ai_assistant >= existing().ai_assistant)) &&
+          (!('food_analyze' in existing()) || ('food_analyze' in incoming() && incoming().food_analyze >= existing().food_analyze)) &&
+          (!('motivation_help' in existing()) || ('motivation_help' in incoming() && incoming().motivation_help >= existing().motivation_help)) &&
+          (!('drill_sergeant' in existing()) || ('drill_sergeant' in incoming() && incoming().drill_sergeant >= existing().drill_sergeant)) &&
+          (!('workout_ai' in existing()) || ('workout_ai' in incoming() && incoming().workout_ai >= existing().workout_ai)) &&
+          incoming().updatedAt == request.time;
+        allow delete: if isValidId(userId) && isValidDateKey(dateKey) && isAdmin();
       }
     }
 

@@ -38,6 +38,7 @@ import { AppearanceMode, DailyLog, Dialect, NavTab, UserProfile } from '../types
 import { KURDISH_FOODS } from '../data/kurdishFoods';
 import { APP_MEDIA } from '../assets/media';
 import { useTr } from '../context/DialectContext';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 interface ProLogicStudioViewProps {
   profile: UserProfile | null;
@@ -251,7 +252,6 @@ export const ProLogicStudioView: React.FC<ProLogicStudioViewProps> = ({
   // 29. Family Multi-Profile (VIP PRO)
   const [familyProfiles, setFamilyProfiles] = useState<string[]>([
     profile?.displayName || 'سەرەکی (تۆ)',
-    'ئەندامی خێزان ٢',
   ]);
   const [newFamName, setNewFamName] = useState<string>('');
 
@@ -367,10 +367,13 @@ export const ProLogicStudioView: React.FC<ProLogicStudioViewProps> = ({
     <div className="space-y-6">
       {/* Header Banner */}
       <div className="luxury-card royal-shimmer rounded-3xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2 text-xs font-bold text-lime-400">
-            <Layers className="w-4 h-4" aria-hidden="true" />
-            {tr('سەنتەری ٣٠ ئامرازی پڕۆ و بێبەرامبەر (بەبێ پێویستی بە AI)', 'سەنتەرێ ٣٠ ئامرازێن پڕۆ و بێ بەرامبەر (بێ پێدڤییا AI)')}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <KurdFitLogoBadge size="sm" />
+            <div className="flex items-center gap-2 text-xs font-bold text-lime-400">
+              <Layers className="w-4 h-4" aria-hidden="true" />
+              {tr('سەنتەری ٣٠ ئامرازی پڕۆ و بێبەرامبەر (بەبێ پێویستی بە AI)', 'سەنتەرێ ٣٠ ئامرازێن پڕۆ و بێ بەرامبەر (بێ پێدڤییا AI)')}
+            </div>
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold luxury-gradient-text">
             {tr('ئامرازە وردەکانی کیتۆ، جیم، پێوانە و ئۆفلاین', 'ئامرازێن هویر یێن کیتۆ، جیم، پیڤان و ئۆفلاین')}
@@ -485,7 +488,11 @@ export const ProLogicStudioView: React.FC<ProLogicStudioViewProps> = ({
               />
               <button
                 type="button"
-                onClick={() => setBarcodeInput(BARCODE_DB[Math.floor(Math.random() * BARCODE_DB.length)].code)}
+                onClick={() => {
+                  const currentIdx = BARCODE_DB.findIndex((b) => b.code === barcodeInput.trim());
+                  const nextIdx = (currentIdx + 1) % BARCODE_DB.length;
+                  setBarcodeInput(BARCODE_DB[nextIdx].code);
+                }}
                 className="px-3 py-2 rounded-xl bg-cyan-400 text-slate-950 font-bold"
               >
                 {tr('نموونەی تر', 'نموونەیێ دی')}

@@ -39,6 +39,7 @@ import {
   TacticalActivityMode,
   TacticalMapOverlayMode,
   TacticalRoutePoint,
+  TacticalRunLocation,
   TacticalRunSession,
   TacticalStoreState,
 } from '../types/tactical';
@@ -56,6 +57,7 @@ import {
   playTacticalCue,
 } from '../utils/tacticalTelemetry';
 import { downloadRunPdfReport } from '../utils/tacticalPdfReport';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
 const DEFAULT_CENTER = { lat: 36.1911, lng: 44.0091 }; // Erbil Citadel
@@ -67,13 +69,22 @@ interface TacticalRadarMapProps {
   onSaveRunToProfile: (session: TacticalRunSession) => Promise<void>;
 }
 
+const PRESET_RUN_LOCATIONS: TacticalRunLocation[] = [
+  { id: 'citadel', nameKu: 'قەڵای هەولێر', lat: 36.1911, lng: 44.0091, isPreset: true },
+  { id: 'sami_park', nameKu: 'پارکی سامی عەبدولڕەحمان', lat: 36.1856, lng: 43.9922, isPreset: true },
+  { id: 'shanadar_park', nameKu: 'پارکی شانەدەر', lat: 36.1892, lng: 44.0038, isPreset: true },
+  { id: 'ankawa', nameKu: 'عەنکاوە', lat: 36.2248, lng: 43.9972, isPreset: true },
+  { id: 'street_100m', nameKu: 'شەقامی ١٠٠ مەتری', lat: 36.1785, lng: 44.0285, isPreset: true },
+  { id: 'safin', nameKu: 'چیای سەفین', lat: 36.2455, lng: 44.1422, isPreset: true },
+];
+
 const CITY_SECTORS = [
   { id: 'قەڵای هەولێر', lat: 36.1911, lng: 44.0091 },
   { id: 'پارکی سامی عەبدولڕەحمان', lat: 36.1856, lng: 43.9922 },
+  { id: 'پارکی شانەدەر', lat: 36.1892, lng: 44.0038 },
   { id: 'عەنکاوە', lat: 36.2248, lng: 43.9972 },
   { id: 'شەقامی ١٠٠ مەتری', lat: 36.1785, lng: 44.0285 },
-  { id: 'گەڕەکی بەختیاری', lat: 36.2015, lng: 43.9878 },
-  { id: 'ڕێگای سەفین', lat: 36.2455, lng: 44.1422 },
+  { id: 'چیای سەفین', lat: 36.2455, lng: 44.1422 },
 ];
 
 const ACTIVITY_OPTIONS: Array<{ id: TacticalActivityMode; labelKu: string }> = [
@@ -99,6 +110,8 @@ function createEmptyGpsSession(params: {
   vestWeightKg: number;
   weatherCond: RouteWeatherSnapshot['conditionKu'];
   titleKu?: string;
+  locationNameKu?: string;
+  selectedLocation?: TacticalRunLocation | null;
 }): TacticalRunSession {
   const now = Date.now();
   const modeLabels: Record<TacticalActivityMode, string> = {
@@ -130,7 +143,7 @@ function createEmptyGpsSession(params: {
     totalAscentM: 0,
     elevationLossM: 0,
     vamMetersPerHour: 0,
-    pacingConsistencyScore: 100,
+    pacingConsistencyScore: 0,
     sweatLossMl: 0,
     sodiumLossMg: 0,
     breakingPointsCount: 0,
@@ -150,6 +163,8 @@ function createEmptyGpsSession(params: {
     isMidnightRun: new Date().getHours() < 4,
     is4AmClub: new Date().getHours() === 4,
     isGpsLive: true,
+    locationNameKu: params.locationNameKu || params.selectedLocation?.nameKu,
+    selectedLocation: params.selectedLocation ?? null,
   };
 }
 
@@ -274,6 +289,21 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
   const [customTitleKu, setCustomTitleKu] = useState<string>('');
   const [weatherCond, setWeatherCond] = useState<RouteWeatherSnapshot['conditionKu']>('ئاسایی');
 
+  // User-Selectable Running Location (must be selectable before starting)
+  const [selectedLocation, setSelectedLocation] = useState<TacticalRunLocation | null>(
+    state.selectedRunLocation || state.activeRoute?.selectedLocation || null
+  );
+  const [customLocNameKu, setCustomLocNameKu] = useState<string>(
+    state.selectedRunLocation?.nameKu || ''
+  );
+  const [customLocLat, setCustomLocLat] = useState<string>(
+    state.selectedRunLocation ? String(state.selectedRunLocation.lat) : ''
+  );
+  const [customLocLng, setCustomLocLng] = useState<string>(
+    state.selectedRunLocation ? String(state.selectedRunLocation.lng) : ''
+  );
+  const [pickOnMapMode, setPickOnMapMode] = useState<boolean>(false);
+
   // Real GPS Runner State
   const [isRunning, setIsRunning] = useState(false);
   const [isPausedPenalty, setIsPausedPenalty] = useState(false);
@@ -308,15 +338,91 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
     isPausedRef.current = isPausedPenalty;
   }, [isPausedPenalty]);
 
+  const applyRunLocation = useCallback(
+    (loc: TacticalRunLocation | null, noticeText?: string) => {
+      setSelectedLocation(loc);
+      setCustomLocNameKu(loc?.nameKu || '');
+      setCustomLocLat(loc ? loc.lat.toFixed(5) : '');
+      setCustomLocLng(loc ? loc.lng.toFixed(5) : '');
+      setPickOnMapMode(false);
+      onPatchState((prev) => ({
+        ...prev,
+        selectedRunLocation: loc,
+        activeRoute:
+          prev.activeRoute && prev.activeRoute.points.length === 0
+            ? {
+                ...prev.activeRoute,
+                locationNameKu: loc?.nameKu,
+                selectedLocation: loc,
+              }
+            : prev.activeRoute,
+      }));
+      if (loc) {
+        setRecenterSignal((n) => n + 1);
+      }
+      if (noticeText) {
+        setStatusNoticeKu(noticeText);
+      }
+    },
+    [onPatchState]
+  );
+
+  const handleSaveCustomLocation = () => {
+    const cleanName = customLocNameKu.trim();
+    if (!cleanName) {
+      setStatusNoticeKu('تکایە ناوی شوێنی ڕاکردن بنووسە یان یەکێک لە شوێنە ئامادەکان هەڵبژێرە.');
+      return;
+    }
+    const parsedLat = Number(customLocLat);
+    const parsedLng = Number(customLocLng);
+    const hasValidCoords =
+      customLocLat.trim() !== '' &&
+      customLocLng.trim() !== '' &&
+      Number.isFinite(parsedLat) &&
+      Number.isFinite(parsedLng) &&
+      parsedLat >= -90 &&
+      parsedLat <= 90 &&
+      parsedLng >= -180 &&
+      parsedLng <= 180;
+
+    const lat = hasValidCoords
+      ? parsedLat
+      : selectedLocation?.lat ?? livePosition?.lat ?? DEFAULT_CENTER.lat;
+    const lng = hasValidCoords
+      ? parsedLng
+      : selectedLocation?.lng ?? livePosition?.lng ?? DEFAULT_CENTER.lng;
+
+    applyRunLocation(
+      {
+        id: `custom_${Date.now()}`,
+        nameKu: cleanName,
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+        isPreset: false,
+      },
+      `شوێنی ڕاکردن دیاری کرا: ${cleanName}`
+    );
+  };
+
   const session = useMemo<TacticalRunSession>(() => {
-    if (state.activeRoute) return state.activeRoute;
+    if (state.activeRoute) {
+      return state.activeRoute.locationNameKu || !selectedLocation
+        ? state.activeRoute
+        : {
+            ...state.activeRoute,
+            locationNameKu: selectedLocation.nameKu,
+            selectedLocation,
+          };
+    }
     return createEmptyGpsSession({
       activityMode: customMode,
       vestWeightKg: customVestKg,
       weatherCond,
       titleKu: customTitleKu || undefined,
+      locationNameKu: selectedLocation?.nameKu,
+      selectedLocation,
     });
-  }, [state.activeRoute, customMode, customVestKg, weatherCond, customTitleKu]);
+  }, [state.activeRoute, customMode, customVestKg, weatherCond, customTitleKu, selectedLocation]);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -456,16 +562,18 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
           ? altitudeM
           : prevSample?.elevationM !== null && prevSample?.elevationM !== undefined
           ? prevSample.elevationM
-          : 420;
+          : 0;
 
       const deltaElev =
-        prevSample && prevSample.elevationM !== null ? elevM - prevSample.elevationM : 0;
+        prevSample && prevSample.elevationM !== null && altitudeM !== null
+          ? elevM - prevSample.elevationM
+          : 0;
 
       lastAcceptedSampleRef.current = {
         lat,
         lon,
         timestampMs,
-        elevationM: elevM,
+        elevationM: altitudeM !== null ? elevM : prevSample?.elevationM ?? null,
       };
 
       if (verdict.reason === 'initial_lock') {
@@ -477,6 +585,7 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
       }
 
       onPatchState((prev) => {
+        const chosenLoc = selectedLocation ?? prev.selectedRunLocation ?? null;
         const baseSession =
           prev.activeRoute ||
           createEmptyGpsSession({
@@ -484,12 +593,14 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
             vestWeightKg: customVestKg,
             weatherCond,
             titleKu: customTitleKu || undefined,
+            locationNameKu: chosenLoc?.nameKu,
+            selectedLocation: chosenLoc,
           });
 
         const addedKm = verdict.reason === 'moving' ? verdict.deltaMeters / 1000 : 0;
         const nextDistKm = Number((baseSession.distanceKm + addedKm).toFixed(3));
         const gradPct =
-          verdict.deltaMeters > 3
+          verdict.deltaMeters > 3 && deltaElev !== 0
             ? Number(((deltaElev / verdict.deltaMeters) * 100).toFixed(1))
             : 0;
         const paceMinKm =
@@ -497,20 +608,7 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
             ? Number(Math.min(25, Math.max(1.5, 1000 / (verdict.speedMps * 60))).toFixed(2))
             : 0;
 
-        // Estimate realistic effort zone from real speed/grade without faking distance
-        const estHr =
-          verdict.reason === 'moving'
-            ? Math.min(192, Math.max(105, Math.round(115 + verdict.speedMps * 12 + Math.max(0, gradPct) * 1.5)))
-            : Math.max(72, baseSession.avgHr || 82);
-        const estCadence =
-          currentMode === 'cycle'
-            ? verdict.reason === 'moving'
-              ? 84
-              : 0
-            : verdict.reason === 'moving'
-            ? Math.min(195, Math.max(130, Math.round(142 + verdict.speedMps * 9)))
-            : 0;
-
+        // Zero synthesized heart rate / cadence / biomechanics without external sensors
         const nextIdx = baseSession.points.length;
         const newPoint: TacticalRoutePoint = {
           idx: nextIdx,
@@ -520,12 +618,12 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
           lon: Number(lon.toFixed(6)),
           elevationM: elevM,
           gradientPct: gradPct,
-          heartRate: estHr,
+          heartRate: 0,
           paceMinKm,
-          cadenceSpm: estCadence,
-          strideCm: verdict.reason === 'moving' ? Math.round(95 + verdict.speedMps * 7) : 0,
-          groundContactMs: verdict.reason === 'moving' ? Math.max(195, Math.round(275 - verdict.speedMps * 10)) : 0,
-          lrBalancePct: 50.0,
+          cadenceSpm: 0,
+          strideCm: 0,
+          groundContactMs: 0,
+          lrBalancePct: 0,
           timestampSec: baseSession.durationSec,
           accuracyM,
         };
@@ -534,10 +632,12 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
         const nextAscent = baseSession.totalAscentM + (deltaElev > 0 ? deltaElev : 0);
         const nextDescent = computeElevationLossM(nextPoints);
         const movingPts = nextPoints.filter((p) => p.paceMinKm > 0);
-        const avgHr = Math.round(
-          nextPoints.reduce((s, p) => s + p.heartRate, 0) / Math.max(1, nextPoints.length)
-        );
-        const maxHr = Math.max(baseSession.maxHr, ...nextPoints.map((p) => p.heartRate));
+        const hrPts = nextPoints.filter((p) => p.heartRate > 0);
+        const avgHr =
+          hrPts.length > 0
+            ? Math.round(hrPts.reduce((s, p) => s + p.heartRate, 0) / hrPts.length)
+            : 0;
+        const maxHr = hrPts.length > 0 ? Math.max(...hrPts.map((p) => p.heartRate)) : 0;
         const avgPaceMinKm =
           nextDistKm >= 0.03 && baseSession.durationSec > 0
             ? Number((baseSession.durationSec / 60 / nextDistKm).toFixed(2))
@@ -564,6 +664,8 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
               : prev.conqueredZones,
           activeRoute: {
             ...baseSession,
+            locationNameKu: baseSession.locationNameKu || chosenLoc?.nameKu,
+            selectedLocation: baseSession.selectedLocation || chosenLoc,
             distanceKm: nextDistKm,
             totalAscentM: Math.round(nextAscent),
             elevationLossM: nextDescent,
@@ -580,7 +682,7 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
         };
       });
     },
-    [customMode, customTitleKu, customVestKg, onPatchState, weatherCond]
+    [customMode, customTitleKu, customVestKg, onPatchState, selectedLocation, weatherCond]
   );
 
   const startLiveGpsTracking = useCallback(
@@ -593,6 +695,7 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
       }
 
       clearGpsWatcher();
+      setPickOnMapMode(false);
 
       if (resetSession) {
         lastAcceptedSampleRef.current = null;
@@ -601,6 +704,8 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
           vestWeightKg: customVestKg,
           weatherCond,
           titleKu: customTitleKu || undefined,
+          locationNameKu: selectedLocation?.nameKu,
+          selectedLocation,
         });
         onPatchState((prev) => ({
           ...prev,
@@ -645,6 +750,7 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
       customVestKg,
       handleGpsPositionFix,
       onPatchState,
+      selectedLocation,
       weatherCond,
     ]
   );
@@ -689,9 +795,7 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
     const targetIdx = session.points.length - 1;
     if (targetIdx >= 0) {
       const updatedPoints = session.points.map((pt, i) =>
-        i === targetIdx
-          ? { ...pt, isBreakingPoint: true, heartRate: Math.max(pt.heartRate, 178) }
-          : pt
+        i === targetIdx ? { ...pt, isBreakingPoint: true } : pt
       );
       const updatedSession: TacticalRunSession = {
         ...session,
@@ -721,6 +825,8 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
       vestWeightKg: customVestKg,
       weatherCond,
       titleKu: customTitleKu || undefined,
+      locationNameKu: selectedLocation?.nameKu,
+      selectedLocation,
     });
     onPatchState((prev) => ({
       ...prev,
@@ -768,7 +874,16 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
     }
   };
 
+  const hasRecordedActivity =
+    session.points.length > 0 || session.durationSec > 0 || session.distanceKm > 0;
+
   const handleDirectPdfDownload = async () => {
+    if (!hasRecordedActivity) {
+      setStatusNoticeKu(
+        'هیچ جوڵەیەکی ڕاستەقینەی GPS تۆمار نەکراوە — سەرەتا ڕاکردن دەست پێ بکە پاشان PDF دابگرە.'
+      );
+      return;
+    }
     setDownloadingPdf(true);
     setStatusNoticeKu('');
     try {
@@ -798,8 +913,10 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
 
   const activePoint = hoveredPt || session.points[session.points.length - 1] || null;
   const pointsKey = `${session.id}_${session.points.length}_${overlayMode}`;
-  const currentLat = livePosition?.lat ?? activePoint?.lat ?? DEFAULT_CENTER.lat;
-  const currentLng = livePosition?.lng ?? activePoint?.lon ?? DEFAULT_CENTER.lng;
+  const currentLat =
+    livePosition?.lat ?? activePoint?.lat ?? selectedLocation?.lat ?? DEFAULT_CENTER.lat;
+  const currentLng =
+    livePosition?.lng ?? activePoint?.lon ?? selectedLocation?.lng ?? DEFAULT_CENTER.lng;
   const speedKmh = (currentSpeedMps * 3.6).toFixed(1);
 
   const movementBadge = useMemo(() => {
@@ -844,8 +961,10 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
       <div className="tactical-panel rounded-2xl p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <div className="text-xs font-bold text-red-400 flex items-center gap-1.5">
-              <Navigation className="w-3.5 h-3.5" /> نەخشەی گۆگڵ ماپس و ڕاکردنی ڕاستەقینەی GPS
+            <div className="text-xs font-bold text-red-400 flex items-center gap-2">
+              <KurdFitLogoBadge size="xs" />
+              <Navigation className="w-3.5 h-3.5" />
+              <span>نەخشەی گۆگڵ ماپس و ڕاکردنی ڕاستەقینەی GPS</span>
             </div>
             <h2 className="text-base sm:text-lg font-extrabold text-white">{session.titleKu}</h2>
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -854,6 +973,10 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
               >
                 <span className={`w-2 h-2 rounded-full ${movementBadge.dotCls}`} />
                 {movementBadge.labelKu}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-400/35 text-[11px] font-bold text-cyan-200 flex items-center gap-1">
+                <MapPin className="w-3 h-3 text-cyan-400" />
+                شوێن: {selectedLocation?.nameKu || session.locationNameKu || 'دیارینەکراو'}
               </span>
               <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-white/10 text-[11px] font-mono-num text-slate-300">
                 وردیی GPS: {gpsAccuracyM !== null ? `±${gpsAccuracyM} م` : 'چاوەڕوانی'}
@@ -918,6 +1041,102 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
             </button>
           </div>
         </div>
+
+        {/* User-Selectable Running Location Selector (Before Starting) */}
+        {!isRunning && (
+          <div className="pt-3 border-t border-white/10 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-extrabold text-white flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-cyan-400" />
+                <span>هەڵبژاردنی شوێنی ڕاکردن پێش دەستپێکردن</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPickOnMapMode((v) => !v)}
+                  className={`px-3 py-1.5 rounded-xl border font-bold flex items-center gap-1.5 transition-colors ${
+                    pickOnMapMode
+                      ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                      : 'bg-slate-900 border-white/15 text-cyan-300 hover:border-cyan-400/50'
+                  }`}
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  {pickOnMapMode ? 'کلیک لەسەر نەخشە بکە...' : 'دیاریکردن لەسەر نەخشە'}
+                </button>
+                {selectedLocation && (
+                  <button
+                    type="button"
+                    onClick={() => applyRunLocation(null, 'شوێنی ڕاکردن سڕدرایەوە.')}
+                    className="px-2.5 py-1.5 rounded-xl bg-black/50 border border-white/10 text-slate-400 hover:text-white"
+                  >
+                    لابردنی شوێن
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {PRESET_RUN_LOCATIONS.map((loc) => {
+                const active = selectedLocation?.id === loc.id;
+                return (
+                  <button
+                    key={loc.id}
+                    type="button"
+                    onClick={() =>
+                      applyRunLocation(loc, `شوێنی ڕاکردن هەڵبژێردرا: ${loc.nameKu}`)
+                    }
+                    className={`px-3 py-1.5 rounded-xl border font-bold transition-colors ${
+                      active
+                        ? 'bg-lime-400 text-slate-950 border-lime-300'
+                        : 'bg-black/45 border-white/10 text-slate-200 hover:border-lime-400/40'
+                    }`}
+                  >
+                    {loc.nameKu}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid sm:grid-cols-12 gap-2">
+              <input
+                type="text"
+                value={customLocNameKu}
+                onChange={(e) => setCustomLocNameKu(e.target.value)}
+                placeholder="ناوی شوێنی تایبەت (بۆ نموونە: شەقامی ٦٠ مەتری)..."
+                className="sm:col-span-5 rounded-xl bg-slate-950 border border-white/10 px-3 py-2 text-white"
+              />
+              <input
+                type="text"
+                inputMode="decimal"
+                value={customLocLat}
+                onChange={(e) => setCustomLocLat(e.target.value)}
+                placeholder="Lat (ئارەزوومەندانە: 36.1911)"
+                className="sm:col-span-2 rounded-xl bg-slate-950 border border-white/10 px-3 py-2 text-white font-mono-num"
+              />
+              <input
+                type="text"
+                inputMode="decimal"
+                value={customLocLng}
+                onChange={(e) => setCustomLocLng(e.target.value)}
+                placeholder="Lng (ئارەزوومەندانە: 44.0091)"
+                className="sm:col-span-2 rounded-xl bg-slate-950 border border-white/10 px-3 py-2 text-white font-mono-num"
+              />
+              <button
+                type="button"
+                onClick={handleSaveCustomLocation}
+                className="sm:col-span-3 rounded-xl bg-cyan-400 text-slate-950 font-extrabold px-3 py-2 hover:brightness-105"
+              >
+                دانانی شوێنی تایبەت
+              </button>
+            </div>
+
+            {pickOnMapMode && (
+              <div className="rounded-xl bg-cyan-500/15 border border-cyan-400/45 px-3 py-2 text-cyan-200 font-bold">
+                دۆخی هەڵبژاردن چالاکە: لەسەر نەخشەی گۆگڵ ماپس کلیک لەو شوێنە بکە کە دەتەوێت تێیدا ڕابکەیت.
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Explicit Kurdish GPS Permission / Weak Signal / Denied Prompts */}
@@ -1076,18 +1295,44 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
                 <GoogleMap
                   mapId="DEMO_MAP_ID"
                   colorScheme="DARK"
-                  defaultCenter={DEFAULT_CENTER}
+                  defaultCenter={
+                    selectedLocation
+                      ? { lat: selectedLocation.lat, lng: selectedLocation.lng }
+                      : DEFAULT_CENTER
+                  }
                   defaultZoom={15}
                   gestureHandling="greedy"
                   streetViewControl={false}
                   mapTypeControl={false}
                   fullscreenControl={false}
                   internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+                  onClick={(ev) => {
+                    if (!pickOnMapMode || isRunning) return;
+                    const ll = ev.detail?.latLng;
+                    if (!ll) return;
+                    const chosenName =
+                      customLocNameKu.trim() ||
+                      `شوێنی دیاریکراو (${ll.lat.toFixed(4)}, ${ll.lng.toFixed(4)})`;
+                    applyRunLocation(
+                      {
+                        id: `map_pick_${Date.now()}`,
+                        nameKu: chosenName,
+                        lat: Number(ll.lat.toFixed(6)),
+                        lng: Number(ll.lng.toFixed(6)),
+                        isPreset: false,
+                      },
+                      `شوێن لەسەر نەخشە دیاری کرا: ${chosenName}`
+                    );
+                  }}
                   className="w-full h-full"
                 >
                   <MapCameraFollower
-                    centerLat={livePosition?.lat ?? activePoint?.lat ?? null}
-                    centerLng={livePosition?.lng ?? activePoint?.lon ?? null}
+                    centerLat={
+                      livePosition?.lat ?? activePoint?.lat ?? selectedLocation?.lat ?? null
+                    }
+                    centerLng={
+                      livePosition?.lng ?? activePoint?.lon ?? selectedLocation?.lng ?? null
+                    }
                     followGps={followGps}
                     recenterSignal={recenterSignal}
                   />
@@ -1097,6 +1342,24 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
                     overlayMode={overlayMode}
                     pointsKey={pointsKey}
                   />
+
+                  {/* User-Selected Running Location Pin */}
+                  {overlayMode !== 'blind' && selectedLocation && (
+                    <AdvancedMarker
+                      position={{ lat: selectedLocation.lat, lng: selectedLocation.lng }}
+                      title={`شوێنی هەڵبژێردراو: ${selectedLocation.nameKu}`}
+                      onClick={() =>
+                        setSelectedMarker({
+                          lat: selectedLocation.lat,
+                          lng: selectedLocation.lng,
+                          titleKu: `شوێنی ڕاکردن: ${selectedLocation.nameKu}`,
+                          detailKu: `${selectedLocation.lat.toFixed(5)}, ${selectedLocation.lng.toFixed(5)}`,
+                        })
+                      }
+                    >
+                      <Pin background="#38bdf8" borderColor="#0284c7" glyphColor="#05070b" />
+                    </AdvancedMarker>
+                  )}
 
                   {/* Start Pin */}
                   {overlayMode !== 'blind' && session.points.length > 0 && (
@@ -1131,7 +1394,10 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
                               titleKu: pt.isDontStopMarker
                                 ? 'ناوەستم! (#١٠٧)'
                                 : 'خاڵی بردنەوەی دەروونی (#٣)',
-                              detailKu: `بەرزی ${pt.elevationM}م · دڵ ${pt.heartRate} BPM`,
+                              detailKu:
+                                pt.heartRate > 0
+                                  ? `بەرزی ${pt.elevationM}م · دڵ ${pt.heartRate} BPM`
+                                  : `بەرزی ${pt.elevationM}م · خاڵی #${pt.idx + 1}`,
                             })
                           }
                         >
@@ -1439,28 +1705,42 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
             </button>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                if (session.points.length === 0) {
+                  setStatusNoticeKu('هیچ خاڵێکی GPS تۆمار نەکراوە بۆ دروستکردنی فایلی GPX.');
+                  return;
+                }
                 downloadTextFile(
                   `kurdfit-${session.id}.gpx`,
                   generateGpxXml(session),
                   'application/gpx+xml'
-                )
-              }
+                );
+              }}
               className="flex-1 py-2 px-2.5 rounded-xl bg-slate-900 border border-white/10 hover:border-lime-400/50 text-slate-200 font-bold flex items-center justify-center gap-1"
             >
               <Download className="w-3.5 h-3.5 text-lime-400" /> GPX
             </button>
             <button
               type="button"
-              onClick={() => downloadTextFile(`kurdfit-${session.id}.fit`, exportFitSummaryBlob(session))}
+              onClick={() => {
+                if (!hasRecordedActivity) {
+                  setStatusNoticeKu('هیچ چالاکییەکی تۆمارکراو نییە بۆ داگرتنی فایلی FIT.');
+                  return;
+                }
+                downloadTextFile(`kurdfit-${session.id}.fit`, exportFitSummaryBlob(session));
+              }}
               className="flex-1 py-2 px-2.5 rounded-xl bg-slate-900 border border-white/10 hover:border-cyan-400/50 text-slate-200 font-bold flex items-center justify-center gap-1"
             >
               <Download className="w-3.5 h-3.5 text-cyan-400" /> FIT
             </button>
             <button
               type="button"
-              onClick={() => {
-                exportWarriorShareCardCanvas(session, warriorName);
+              onClick={async () => {
+                if (!hasRecordedActivity) {
+                  setStatusNoticeKu('سەرەتا ڕاکردن تۆمار بکە پاشان کارتی جەنگاوەر دابگرە.');
+                  return;
+                }
+                await exportWarriorShareCardCanvas(session, warriorName);
                 setStatusNoticeKu('کارتی جەنگاوەر (PNG) داگیرا!');
               }}
               className="w-full py-2 px-3 rounded-xl bg-slate-900 border border-amber-400/35 hover:bg-amber-500/15 text-amber-300 font-bold flex items-center justify-center gap-1.5"
@@ -1583,25 +1863,29 @@ export const TacticalRadarMap: React.FC<TacticalRadarMapProps> = ({
             <div className="rounded-xl bg-black/40 border border-white/5 p-2.5">
               <div className="text-slate-400">درێژیی هەنگاو</div>
               <div className="text-sm font-extrabold text-white font-mono-num mt-0.5">
-                {activePoint?.strideCm || 0} سم
+                {activePoint && activePoint.strideCm > 0 ? `${activePoint.strideCm} سم` : 'نەپێوراوە'}
               </div>
             </div>
             <div className="rounded-xl bg-black/40 border border-white/5 p-2.5">
               <div className="text-slate-400">هەنگاو لە خولەکدا</div>
               <div className="text-sm font-extrabold text-cyan-300 font-mono-num mt-0.5">
-                {activePoint?.cadenceSpm || 0} SPM
+                {activePoint && activePoint.cadenceSpm > 0 ? `${activePoint.cadenceSpm} SPM` : 'نەپێوراوە'}
               </div>
             </div>
             <div className="rounded-xl bg-black/40 border border-white/5 p-2.5">
               <div className="text-slate-400">بەرکەوتنی زەوی</div>
               <div className="text-sm font-extrabold text-amber-300 font-mono-num mt-0.5">
-                {activePoint?.groundContactMs || 0} ms
+                {activePoint && activePoint.groundContactMs > 0
+                  ? `${activePoint.groundContactMs} ms`
+                  : 'نەپێوراوە'}
               </div>
             </div>
             <div className="rounded-xl bg-black/40 border border-white/5 p-2.5">
               <div className="text-slate-400">هاوسەنگی چەپ / ڕاست</div>
               <div className="text-sm font-extrabold text-lime-300 font-mono-num mt-0.5">
-                {activePoint ? `${activePoint.lrBalancePct}% / ${(100 - activePoint.lrBalancePct).toFixed(1)}%` : '—'}
+                {activePoint && activePoint.lrBalancePct > 0
+                  ? `${activePoint.lrBalancePct}% / ${(100 - activePoint.lrBalancePct).toFixed(1)}%`
+                  : '—'}
               </div>
             </div>
           </div>

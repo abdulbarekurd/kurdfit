@@ -58,6 +58,301 @@ const DISCLAIMER_TEXT: Record<SupportedDialect, string> = {
     'تێبینیەکا گرنگ: ئەڤ هژمارتنە بتنێ نێزیکرینە (تەقریبی نە) بۆ پێزانینێن گشتی و ب چ ڕەنگی جێگرێ شیرەتکاریا پزیشکی یان نۆژداریا خۆراکی یا کلینیکی نینن.',
 };
 
+type AiFeatureKey =
+  | 'ai_assistant'
+  | 'food_analyze'
+  | 'motivation_help'
+  | 'drill_sergeant'
+  | 'workout_ai';
+
+const FREE_LIFETIME_AI_LIMIT = 5;
+const PRO_DAILY_AI_LIMIT = 30;
+const ADMIN_EMAILS = new Set(['abdulkurdish862@gmail.com', 'abdulbarekurd@gmail.com']);
+
+interface FirebaseAppletConfigShape {
+  projectId?: string;
+  firestoreDatabaseId?: string;
+}
+
+let cachedFirebaseCfg: FirebaseAppletConfigShape | null = null;
+function getFirebaseAppletConfig(): FirebaseAppletConfigShape {
+  if (cachedFirebaseCfg) return cachedFirebaseCfg;
+  try {
+    const cfgPath = path.resolve(import.meta.dirname, 'firebase-applet-config.json');
+    const raw = fs.readFileSync(cfgPath, 'utf8');
+    cachedFirebaseCfg = JSON.parse(raw) as FirebaseAppletConfigShape;
+  } catch {
+    cachedFirebaseCfg = {};
+  }
+  return cachedFirebaseCfg;
+}
+
+interface DailyQuotaRecord {
+  dateKey: string;
+  count: number;
+}
+
+const dailyAiQuotaMap = new Map<string, DailyQuotaRecord>();
+const lifetimeFreeQuotaMap = new Map<string, number>();
+
+function getServerDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function extractRequestUid(req: Request): string {
+  const bodyObj =
+    typeof req.body === 'object' && req.body !== null
+      ? (req.body as Record<string, unknown>)
+      : undefined;
+  const queryUid = typeof req.query?.userId === 'string' ? req.query.userId : '';
+  const bodyUid = typeof bodyObj?.userId === 'string' ? bodyObj.userId : '';
+  const rawUid = (bodyUid || queryUid).trim();
+  return /^[a-zA-Z0-9_-]{4,128}$/.test(rawUid) ? rawUid : '';
+}
+
+function resolveQuotaIdentity(req: Request): string {
+  const uid = extractRequestUid(req);
+  if (uid) return `uid:${uid}`;
+  const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+  return `ip:${ip}`;
+}
+
+function extractBearerIdToken(req: Request): string {
+  const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    const tok = authHeader.slice(7).trim();
+    if (tok.split('.').length === 3 && tok.length <= 8192) return tok;
+  }
+  const bodyObj =
+    typeof req.body === 'object' && req.body !== null
+      ? (req.body as Record<string, unknown>)
+      : undefined;
+  const bodyTok = typeof bodyObj?.idToken === 'string' ? bodyObj.idToken.trim() : '';
+  if (bodyTok.split('.').length === 3 && bodyTok.length <= 8192) return bodyTok;
+  return '';
+}
+
+interface FirestoreFieldValue {
+  stringValue?: string;
+  integerValue?: string;
+  doubleValue?: number;
+  booleanValue?: boolean;
+  timestampValue?: string;
+}
+
+function parseFirestoreNumber(val?: FirestoreFieldValue): number {
+  if (!val) return 0;
+  if (typeof val.integerValue === 'string') return Number(val.integerValue) || 0;
+  if (typeof val.doubleValue === 'number') return Number(val.doubleValue) || 0;
+  return 0;
+}
+
+async function resolveVerifiedUserQuotaProfile(req: Request): Promise<{
+  identity: string;
+  isPro: boolean;
+  firestoreFreeUsed: number;
+}> {
+  const uid = extractRequestUid(req);
+  const identity = resolveQuotaIdentity(req);
+  const idToken = extractBearerIdToken(req);
+  const cfg = getFirebaseAppletConfig();
+
+  if (!uid || !idToken || !cfg.projectId || !cfg.firestoreDatabaseId) {
+    return { identity, isPro: false, firestoreFreeUsed: 0 };
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      cfg.projectId
+    )}/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents/users/${encodeURIComponent(uid)}`;
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}` },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+
+    if (!resp.ok) {
+      return { identity, isPro: false, firestoreFreeUsed: 0 };
+    }
+
+    const docJson = (await resp.json()) as { fields?: Record<string, FirestoreFieldValue> };
+    const f = docJson.fields;
+    if (!f) {
+      return { identity, isPro: false, firestoreFreeUsed: 0 };
+    }
+
+    const role = f.role?.stringValue || '';
+    const email = (f.email?.stringValue || '').trim().toLowerCase();
+    const vipStatus = f.vipStatus?.stringValue || '';
+    const vipExpiresAtMs = parseFirestoreNumber(f.vipExpiresAtMs);
+    const trialRevoked = Boolean(f.trialRevoked?.booleanValue);
+    const trialStartedMs = f.trialStartedAt?.timestampValue ? Date.parse(f.trialStartedAt.timestampValue) : 0;
+    const pushupProExpiresAtMs = parseFirestoreNumber(f.pushupProExpiresAtMs);
+    const freeAiChatsUsed = Math.max(0, Math.round(parseFirestoreNumber(f.freeAiChatsUsed)));
+
+    const nowMs = Date.now();
+    const isAdmin = role === 'admin' || ADMIN_EMAILS.has(email);
+    const isPaidVipActive = vipStatus === 'active' && (!vipExpiresAtMs || vipExpiresAtMs > nowMs);
+    const trialActive = !trialRevoked && trialStartedMs > 0 && nowMs < trialStartedMs + 604_800_000;
+    const pushupProActive = pushupProExpiresAtMs > nowMs;
+
+    return {
+      identity,
+      isPro: isAdmin || isPaidVipActive || trialActive || pushupProActive,
+      firestoreFreeUsed: freeAiChatsUsed,
+    };
+  } catch {
+    return { identity, isPro: false, firestoreFreeUsed: 0 };
+  }
+}
+
+function getDailyQuotaStatus(identity: string, featureKey: AiFeatureKey) {
+  const today = getServerDateKey();
+  const mapKey = `${identity}::${featureKey}`;
+  const rec = dailyAiQuotaMap.get(mapKey);
+  const used = rec && rec.dateKey === today ? rec.count : 0;
+  return {
+    mode: 'pro_daily' as const,
+    featureKey,
+    used,
+    limit: PRO_DAILY_AI_LIMIT,
+    remaining: Math.max(0, PRO_DAILY_AI_LIMIT - used),
+    dateKey: today,
+  };
+}
+
+function incrementDailyQuota(identity: string, featureKey: AiFeatureKey) {
+  const today = getServerDateKey();
+  const mapKey = `${identity}::${featureKey}`;
+  const rec = dailyAiQuotaMap.get(mapKey);
+  const current = rec && rec.dateKey === today ? rec.count : 0;
+  const next = Math.min(PRO_DAILY_AI_LIMIT, current + 1);
+  dailyAiQuotaMap.set(mapKey, { dateKey: today, count: next });
+
+  if (dailyAiQuotaMap.size > 4000) {
+    for (const [k, v] of dailyAiQuotaMap.entries()) {
+      if (v.dateKey !== today) dailyAiQuotaMap.delete(k);
+    }
+  }
+
+  return {
+    mode: 'pro_daily' as const,
+    featureKey,
+    used: next,
+    limit: PRO_DAILY_AI_LIMIT,
+    remaining: Math.max(0, PRO_DAILY_AI_LIMIT - next),
+    dateKey: today,
+  };
+}
+
+function buildProDailyQuotaExceededText(dialect: SupportedDialect, featureKey: AiFeatureKey): string {
+  const featureNameKu: Record<AiFeatureKey, { sorani: string; badini: string }> = {
+    ai_assistant: { sorani: 'یارمەتیدەری تۆ', badini: 'هاریکارێ تە' },
+    food_analyze: { sorani: 'شیکەرەوەی خواردن', badini: 'شیکەرێ خوارنێ' },
+    motivation_help: { sorani: 'ڕاوێژکاری هاندان و یارمەتی', badini: 'شیرەتکارێ هاندان و هاریکاریێ' },
+    drill_sergeant: { sorani: 'ڕاهێنەری سەربازی AI', badini: 'ڕاهێنەرێ سەربازی یێ AI' },
+    workout_ai: { sorani: 'پشکنەری فۆرمی کامێرا AI', badini: 'پشکنەرێ فۆرمێ کامێرایێ AI' },
+  };
+  const label = featureNameKu[featureKey][dialect];
+  return dialect === 'badini'
+    ? `تە سنۆرێ ڕۆژانە یێ ${PRO_DAILY_AI_LIMIT} پسیارێن PRO بۆ «${label}» بکارئینایە. ئەڤ سنۆرە سوبەهی نوو دبیتەڤە.`
+    : `سنووری ڕۆژانەی ${PRO_DAILY_AI_LIMIT} پرسیاری PROت بۆ «${label}» تەواو کردووە. ئەم بڕە سبەینێ بە شێوەی خۆکار نوێ دەبێتەوە.`;
+}
+
+function buildFreeLifetimeQuotaExceededText(dialect: SupportedDialect): string {
+  return dialect === 'badini'
+    ? `تە هەمی ${FREE_LIFETIME_AI_LIMIT} پسیارێن بێبەرامبەر یێن ژیانی بکارئینانە. بۆ بکارئینانا ٣٠ پسیاران د ڕۆژێ دا، ئەندامبوونا PRO چالاک بکە.`
+    : `هەموو ${FREE_LIFETIME_AI_LIMIT} پرسیارە بێبەرامبەرەکەت بۆ هەتاهەتایە بەکارهێناوە. بۆ بەکارهێنانی ٣٠ پرسیار لە ڕۆژێکدا، پاکێجی PRO بکڕە یان تاقیکردنەوەکە چالاک بکە.`;
+}
+
+interface QuotaCheckContext {
+  identity: string;
+  isPro: boolean;
+  featureKey: AiFeatureKey;
+  baseFreeUsed: number;
+}
+
+async function checkAiQuotaOrReject(
+  req: Request,
+  res: Response,
+  featureKey: AiFeatureKey,
+  dialect: SupportedDialect
+): Promise<QuotaCheckContext | null> {
+  const verified = await resolveVerifiedUserQuotaProfile(req);
+
+  if (verified.isPro) {
+    const status = getDailyQuotaStatus(verified.identity, featureKey);
+    if (status.used >= PRO_DAILY_AI_LIMIT) {
+      res.status(429).json({
+        ok: false,
+        quotaExceeded: true,
+        quota: status,
+        text: buildProDailyQuotaExceededText(dialect, featureKey),
+      });
+      return null;
+    }
+    return {
+      identity: verified.identity,
+      isPro: true,
+      featureKey,
+      baseFreeUsed: verified.firestoreFreeUsed,
+    };
+  }
+
+  const memUsed = lifetimeFreeQuotaMap.get(verified.identity) || 0;
+  const used = Math.max(verified.firestoreFreeUsed, memUsed);
+  if (used > memUsed) {
+    lifetimeFreeQuotaMap.set(verified.identity, used);
+  }
+
+  if (used >= FREE_LIFETIME_AI_LIMIT) {
+    res.status(429).json({
+      ok: false,
+      quotaExceeded: true,
+      quota: {
+        mode: 'free_lifetime' as const,
+        featureKey,
+        used,
+        limit: FREE_LIFETIME_AI_LIMIT,
+        remaining: 0,
+        dateKey: getServerDateKey(),
+      },
+      text: buildFreeLifetimeQuotaExceededText(dialect),
+    });
+    return null;
+  }
+
+  return {
+    identity: verified.identity,
+    isPro: false,
+    featureKey,
+    baseFreeUsed: used,
+  };
+}
+
+function recordServerAiQuotaSuccess(ctx: QuotaCheckContext) {
+  if (ctx.isPro) {
+    return incrementDailyQuota(ctx.identity, ctx.featureKey);
+  }
+  const current = Math.max(ctx.baseFreeUsed, lifetimeFreeQuotaMap.get(ctx.identity) || 0);
+  const next = current + 1;
+  lifetimeFreeQuotaMap.set(ctx.identity, next);
+  if (lifetimeFreeQuotaMap.size > 10000) {
+    const firstKey = lifetimeFreeQuotaMap.keys().next().value;
+    if (firstKey) lifetimeFreeQuotaMap.delete(firstKey);
+  }
+  return {
+    mode: 'free_lifetime' as const,
+    featureKey: ctx.featureKey,
+    used: next,
+    limit: FREE_LIFETIME_AI_LIMIT,
+    remaining: Math.max(0, FREE_LIFETIME_AI_LIMIT - next),
+    dateKey: getServerDateKey(),
+  };
+}
+
 // Lightweight in-memory sliding-window rate limiter per client IP
 const ipHits = new Map<string, number[]>();
 function rateLimitAi(req: Request, res: Response, next: NextFunction): void {
@@ -167,6 +462,32 @@ async function startServer() {
     });
   });
 
+  app.get('/api/ai/quota', async (req: Request, res: Response) => {
+    const verified = await resolveVerifiedUserQuotaProfile(req);
+    const keys: AiFeatureKey[] = [
+      'ai_assistant',
+      'food_analyze',
+      'motivation_help',
+      'drill_sergeant',
+      'workout_ai',
+    ];
+    const quotas = Object.fromEntries(
+      keys.map((k) => [k, getDailyQuotaStatus(verified.identity, k)])
+    ) as Record<AiFeatureKey, ReturnType<typeof getDailyQuotaStatus>>;
+    const freeUsed = Math.max(verified.firestoreFreeUsed, lifetimeFreeQuotaMap.get(verified.identity) || 0);
+
+    res.json({
+      ok: true,
+      dateKey: getServerDateKey(),
+      isPro: verified.isPro,
+      freeLifetimeLimit: FREE_LIFETIME_AI_LIMIT,
+      freeLifetimeUsed: freeUsed,
+      freeLifetimeRemaining: Math.max(0, FREE_LIFETIME_AI_LIMIT - freeUsed),
+      limit: PRO_DAILY_AI_LIMIT,
+      quotas,
+    });
+  });
+
   // 1. AI Conversation / Voice Assistant Endpoint
   app.post('/api/ai/chat', rateLimitAi, async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown> | undefined;
@@ -220,6 +541,9 @@ async function startServer() {
       },
     ];
 
+    const quotaCtx = await checkAiQuotaOrReject(req, res, 'ai_assistant', dialect);
+    if (!quotaCtx) return;
+
     try {
       const result = await executeWithModelAndKeyRotation(
         [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL],
@@ -240,10 +564,12 @@ async function startServer() {
         }
       );
 
+      const quota = recordServerAiQuotaSuccess(quotaCtx);
       res.json({
         ok: true,
         text: result.data,
         keySlot: result.keySlot,
+        quota,
       });
     } catch (err) {
       const failure = buildApiFailurePayload(err, dialect);
@@ -336,6 +662,9 @@ ${description ? `وەسفی بەکارهێنەر: ${description}` : ''}
     }
     parts.push({ text: analysisPrompt });
 
+    const quotaCtx = await checkAiQuotaOrReject(req, res, 'food_analyze', dialect);
+    if (!quotaCtx) return;
+
     try {
       const result = await executeWithModelAndKeyRotation(
         [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL],
@@ -360,12 +689,14 @@ ${description ? `وەسفی بەکارهێنەر: ${description}` : ''}
       const finalText = result.data.includes('کلینیک')
         ? result.data
         : `${result.data}\n\n—\n${disclaimer}`;
+      const quota = recordServerAiQuotaSuccess(quotaCtx);
 
       res.json({
         ok: true,
         text: finalText,
         disclaimer,
         keySlot: result.keySlot,
+        quota,
       });
     } catch (err) {
       const failure = buildApiFailurePayload(err, dialect);
@@ -442,6 +773,9 @@ ${description ? `وەسفی بەکارهێنەر: ${description}` : ''}
     }
     parts.push({ text: promptText });
 
+    const quotaCtx = await checkAiQuotaOrReject(req, res, 'workout_ai', dialect);
+    if (!quotaCtx) return;
+
     try {
       const result = await executeWithModelAndKeyRotation(
         [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL],
@@ -494,6 +828,7 @@ ${description ? `وەسفی بەکارهێنەر: ${description}` : ''}
         }
       );
 
+      const quota = recordServerAiQuotaSuccess(quotaCtx);
       res.json({
         ok: true,
         analysis: {
@@ -504,6 +839,7 @@ ${description ? `وەسفی بەکارهێنەر: ${description}` : ''}
           safetyNoteKu: String(result.data.safetyNoteKu || ''),
         },
         keySlot: result.keySlot,
+        quota,
       });
     } catch (err) {
       const failure = buildApiFailurePayload(err, dialect);
@@ -550,6 +886,9 @@ ${description ? `وەسفی بەکارهێنەر: ${description}` : ''}
 
 تەنها JSON بگەڕێنەوە کە هەڵسەنگاندنی ڕاستەقینە و هاندەر لە شێوازی دەیڤد گۆگینزدا و ژمارەی ئامانجی سێتی داهاتوو دیاری بکات.
 `.trim();
+
+    const quotaCtx = await checkAiQuotaOrReject(req, res, 'workout_ai', dialect);
+    if (!quotaCtx) return;
 
     try {
       const result = await executeWithModelAndKeyRotation(
@@ -598,6 +937,7 @@ ${description ? `وەسفی بەکارهێنەر: ${description}` : ''}
         }
       );
 
+      const quota = recordServerAiQuotaSuccess(quotaCtx);
       res.json({
         ok: true,
         summary: {
@@ -607,6 +947,7 @@ ${description ? `وەسفی بەکارهێنەر: ${description}` : ''}
           nextTargetReps: Math.max(1, Math.round(Number(result.data.nextTargetReps) || Math.max(10, reps + 2))),
         },
         keySlot: result.keySlot,
+        quota,
       });
     } catch (err) {
       const failure = buildApiFailurePayload(err, dialect);
@@ -656,6 +997,9 @@ ${description ? `وەسفی بەکارهێنەر: ${description}` : ''}
 ${rawPrompt || 'هەڵسەنگاندنی تەواوی دۆخم بکە و فەرمانی ئەمڕۆم پێ بدە!'}
 `.trim();
 
+    const quotaCtx = await checkAiQuotaOrReject(req, res, 'drill_sergeant', dialect);
+    if (!quotaCtx) return;
+
     try {
       const result = await executeWithModelAndKeyRotation(
         [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL],
@@ -675,10 +1019,130 @@ ${rawPrompt || 'هەڵسەنگاندنی تەواوی دۆخم بکە و فەر�
         }
       );
 
+      const quota = recordServerAiQuotaSuccess(quotaCtx);
       res.json({
         ok: true,
         text: result.data,
         keySlot: result.keySlot,
+        quota,
+      });
+    } catch (err) {
+      const failure = buildApiFailurePayload(err, dialect);
+      res.status(failure.status).json({
+        ok: false,
+        text: failure.text,
+        allKeysFailed: err instanceof AllGeminiKeysFailedError,
+      });
+    }
+  });
+
+  // 6. Dedicated Motivation & User Support AI Endpoint (Compassionate + Actionable Help in Kurdish)
+  app.post('/api/ai/motivation-support', rateLimitAi, async (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown> | undefined;
+    const dialect = normalizeDialect(body?.dialect);
+    const rawPrompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
+
+    if (!rawPrompt || rawPrompt.length > 3500) {
+      res.status(400).json({
+        ok: false,
+        text:
+          dialect === 'badini'
+            ? 'هیڤیە هەست یان پسیارا خۆ بنڤیسە دا کو هاریکاریا تە بکەم.'
+            : 'تکایە هەست یان کێشەکەت بنووسە تا بتوانم بە وردی یارمەتیت بدەم.',
+      });
+      return;
+    }
+
+    const quotaCtx = await checkAiQuotaOrReject(req, res, 'motivation_help', dialect);
+    if (!quotaCtx) return;
+
+    const rawHistory = Array.isArray(body?.history) ? body.history : [];
+    const safeHistory: ChatTurnInput[] = [];
+    for (const item of rawHistory.slice(-10)) {
+      if (typeof item === 'object' && item !== null) {
+        const rec = item as { role?: unknown; text?: unknown };
+        if (
+          (rec.role === 'user' || rec.role === 'assistant') &&
+          typeof rec.text === 'string' &&
+          rec.text.trim().length > 0
+        ) {
+          safeHistory.push({ role: rec.role, text: rec.text.trim().slice(0, 1500) });
+        }
+      }
+    }
+
+    const ctxObj = (typeof body?.userContext === 'object' && body.userContext !== null ? body.userContext : {}) as Record<string, unknown>;
+    const displayName = typeof ctxObj.displayName === 'string' ? ctxObj.displayName.slice(0, 80) : '';
+    const moodTag = typeof ctxObj.moodTag === 'string' ? ctxObj.moodTag.slice(0, 60) : '';
+    const age = typeof ctxObj.age === 'number' ? Math.max(13, Math.min(95, Math.round(ctxObj.age))) : 25;
+    const streakDays = typeof ctxObj.streakDays === 'number' ? Math.max(0, Math.round(ctxObj.streakDays)) : 0;
+
+    const motivationSystemInstruction =
+      dialect === 'badini'
+        ? `
+تو ڕاهێنەر و هاریکارێ تایبەت یێ هاندان، ئیرادە و پشتگیرییا مرۆڤی یی د ناڤ «کوردفیت» دا.
+ئەرکێ تە:
+١. دلسۆزانە، ب ڕێز و ب هێز گوهداریا وان کەسان بکە یێن کو هەست ب بێهیوایی، وەستیان، خەمباری، شکەستن یان ترسێ دکەن.
+٢. هاندانەکا ڕاستەقینە و گەرم بدە وان (ب تێکەلکرنا دلسۆزیا مرۆڤی و هێزا فەلسەفەیا دەیڤد گۆگینز: هەنگاڤەکێ بچووک ل پشت هەنگاڤێ).
+٣. پلانا کرداری یا ٣ هەنگاڤێن ئاسان و ئێکسەر بۆ ئەڤرۆ بدە وان دا کو ژ سفرێ یان ژ ڕاوەستیانێ دەرباز ببن.
+٤. ئەگەر کەسەکی باسێ ئێشا دەروونی یا دژوار یان ئازاردانا خۆ کر، ب نەرمی پێشنیار بکە دگەل خێزان، هەڤالەکێ باوەرپێکری یان نۆژدار و پسپۆڕەکێ ساخلەمیێ باخڤیت.
+تەنێ ب کوردیا بادینی یا ڕۆهن بەرسڤێ بدە.
+`.trim()
+        : `
+تۆ ڕاهێنەر و یارمەتیدەری تایبەتی هاندان (Motivation)، بەهێزکردنی دەروونی و یارمەتیدانی کەسانی پێویست بە پشتگیریت لەناو «کوردفیت».
+ئەرکی سەرەکیت:
+١. بە دڵسۆزی، ڕێز و تێگەیشتنەوە گوێ لەو کەسانە بگرە کە هەست بە بێهیوایی، ماندووبوون، دڵتەنگی، شکاندنی ڕێجیم/ڕاهێنان یان بێزاری دەکەن.
+٢. هاندانێکی ڕاستەقینە و بەهێزیان پێ بدە (تێکەڵەیەک لە میهرەبانی و ئیرادەی دەیڤد گۆگینز: یەک هەنگاوی بچووک ئێستا لە هیچ نەکردن باشترە).
+٣. ٣ هەنگاوی کرداریی زۆر سادە و دەستبەجێیان بۆ دابنێ بۆ ئەوەی هەر ئەمڕۆ بتوانن دەستپێبکەنەوە.
+٤. ئەگەر کەسێک نیشانەی قەیرانی دەروونیی توند یان ئازاردانی خۆی باس کرد، بە نەرمی و دڵسۆزی هانی بدە پەیوەندی بە ئەندامانی متمانەپێکراوی خێزان، پزیشک یان فریاگوزاری تەندروستییەوە بکات.
+تەنها بە کوردیی ناوەندی (سۆرانی)ی ڕەوان، ڕاستەوخۆ و بێ هەڵەی تەکنیکی وەڵام بدەرەوە.
+`.trim();
+
+    const contextHeader = [
+      displayName ? `ناوی بەکارهێنەر: ${displayName}` : '',
+      `تەمەن: ${age} ساڵ`,
+      `زنجیرەی ئێستا: ${streakDays} ڕۆژ`,
+      moodTag ? `دۆخی ئێستای هەڵبژێردراو: ${moodTag}` : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
+
+    const contents = [
+      ...safeHistory.map((turn) => ({
+        role: turn.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: turn.text }],
+      })),
+      {
+        role: 'user',
+        parts: [{ text: `${contextHeader ? `[${contextHeader}]\n` : ''}${rawPrompt}` }],
+      },
+    ];
+
+    try {
+      const result = await executeWithModelAndKeyRotation(
+        [GEMINI_PRIMARY_MODEL, GEMINI_FALLBACK_MODEL],
+        async (ai, model) => {
+          const response = await ai.models.generateContent({
+            model,
+            contents,
+            config: {
+              systemInstruction: motivationSystemInstruction,
+            },
+          });
+          const output = (response.text ?? '').trim();
+          if (!output) {
+            throw new Error('Empty model response');
+          }
+          return output;
+        }
+      );
+
+      const quota = recordServerAiQuotaSuccess(quotaCtx);
+      res.json({
+        ok: true,
+        text: result.data,
+        keySlot: result.keySlot,
+        quota,
       });
     } catch (err) {
       const failure = buildApiFailurePayload(err, dialect);

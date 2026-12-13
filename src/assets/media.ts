@@ -16,7 +16,8 @@ export const APP_MEDIA = {
   mascotAfterRipped,
   workoutHiitStudio,
   proVipShowcase,
-  zindfitLogo: `${BASE}assets/aistudio/Gemini_Generated_Image_c2njduc2njduc2nj__1__dfe132e1.png`,
+  kurdfitLogo: `${BASE}assets/aistudio/Gemini_Generated_Image_5w4ebg5w4ebg5w4e__1__18e1945f.jpeg`,
+  zindfitLogo: `${BASE}assets/aistudio/Gemini_Generated_Image_5w4ebg5w4ebg5w4e__1__18e1945f.jpeg`,
   userPandaAfter: `${BASE}assets/aistudio/Gemini_Generated_Image_yxwygvyxwygvyxwy_9dbc4a1a.png`,
   userPandaBefore: `${BASE}assets/aistudio/Gemini_Generated_Image_a2fad9a2fad9a2fa_06238fb7.png`,
 } as const;

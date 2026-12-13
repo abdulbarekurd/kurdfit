@@ -15,6 +15,7 @@ import {
   Lock,
   Palette,
   Shield,
+  ShieldCheck,
   Sparkles,
   Trophy,
   UserCheck,
@@ -23,6 +24,7 @@ import {
 import { APP_MEDIA } from '../assets/media';
 import { useTr } from '../context/DialectContext';
 import { LeaderboardEntry, UserProfile } from '../types/zindoofit';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 import { PandaHeroRig } from './PandaHeroRig';
 
 const PRESET_AVATARS = [
@@ -41,6 +43,18 @@ export const VipBadge: React.FC<{ compact?: boolean }> = ({ compact = false }) =
   >
     <Crown className={compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} aria-hidden="true" />
     VIP
+  </span>
+);
+
+export const ProBadge: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
+  <span
+    title="ئەندامی PRO"
+    className={`inline-flex items-center gap-1 rounded-full font-black tracking-wider bg-gradient-to-r from-emerald-300 via-cyan-300 to-amber-300 text-slate-950 border border-amber-200/70 shadow-md shadow-emerald-500/25 ${
+      compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[11px]'
+    }`}
+  >
+    <ShieldCheck className={compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} aria-hidden="true" />
+    PRO
   </span>
 );
 
@@ -146,10 +160,16 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
         className="max-w-lg w-full luxury-card rounded-3xl p-6 space-y-5 max-h-[92vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
+            <KurdFitLogoBadge size="xs" />
             <UserCheck className="w-5 h-5 text-lime-400" aria-hidden="true" />
             <h3 className="text-lg font-extrabold text-white">{tr('دەستکاریکردنی پڕۆفایل و وێنە', 'دەستکاریکرنا پرۆفایل و وێنەی')}</h3>
-            {isVipEffective && <VipBadge compact />}
+            {isVipEffective && (
+              <span className="inline-flex items-center gap-1">
+                <ProBadge compact />
+                <VipBadge compact />
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -375,7 +395,12 @@ export const MemberPublicProfileModal: React.FC<MemberPublicProfileModalProps> =
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-lg font-extrabold text-white">{member.displayName}</h3>
-                {member.isVip && <VipBadge />}
+                {member.isVip && (
+                  <>
+                    <ProBadge />
+                    <VipBadge />
+                  </>
+                )}
               </div>
               <div className="text-xs text-slate-400 mt-0.5">
                 {member.isVip ? tr('ئەندامی شاهانەی کوردفیت', 'ئەندامێ شاهانە یێ کوردفیت') : tr('ئەندامی کوردفیت', 'ئەندامێ کوردفیت')}
@@ -574,9 +599,9 @@ export const VipCelebrationModal: React.FC<VipCelebrationModalProps> = ({
             className="pointer-events-none absolute -inset-16 rounded-full bg-amber-400/20 blur-3xl"
           />
 
-          <div className="relative mx-auto w-28 h-28 rounded-3xl border-2 border-amber-400/80 bg-black p-2 shadow-[0_0_70px_-5px_rgba(250,204,21,0.65)] flex items-center justify-center">
+          <div className="relative mx-auto w-28 h-28 rounded-3xl border-2 border-amber-400/80 bg-white p-2 shadow-[0_0_70px_-5px_rgba(250,204,21,0.65)] flex items-center justify-center">
             <img
-              src={APP_MEDIA.zindfitLogo}
+              src={APP_MEDIA.kurdfitLogo}
               alt={tr('لۆگۆی کوردفیت', 'لۆگۆیا کوردفیت')}
               className="w-full h-full object-contain"
               referrerPolicy="no-referrer"
@@ -646,6 +671,7 @@ export const VipCelebrationModal: React.FC<VipCelebrationModalProps> = ({
               transition={{ delay: 0.12, duration: 0.5 }}
               className="inline-flex items-center gap-2 text-xs font-extrabold text-amber-300"
             >
+              <KurdFitLogoBadge size="xs" />
               <Sparkles className="w-4 h-4 animate-pulse" aria-hidden="true" />
               {isTrial
                 ? tr('تاقیکردنەوەی ٧ ڕۆژەی پڕۆ بە فەرمی کرایەوە', 'جەرباندنا ٧ ڕۆژی یا پرۆ ب فەرمی هاتە ڤەکرن')

@@ -29,6 +29,7 @@ import {
 import { APP_MEDIA } from '../assets/media';
 import { useTr } from '../context/DialectContext';
 import { AnimatedImage } from './AnimatedImage';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 import { PandaHeroRig } from './PandaHeroRig';
 import { ThreeDPreLoginHero } from './ThreeDPreLoginHero';
 
@@ -141,12 +142,7 @@ export const GoogleLoginGate: React.FC<GoogleLoginGateProps> = ({
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#05080F]/88 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
-            <img
-              src={APP_MEDIA.zindfitLogo}
-              alt={tr('لۆگۆی کوردفیت', 'لۆگۆیا کوردفیت')}
-              className="w-10 h-10 rounded-xl object-contain border border-white/15 bg-black p-0.5 shrink-0"
-              referrerPolicy="no-referrer"
-            />
+            <KurdFitLogoBadge size="md" />
             <span className="text-base sm:text-lg font-extrabold text-white whitespace-nowrap">
               {tr('کوردفیت (KurdFit) — کیتۆ، خۆراک و هێزی جەستە و دەروون', 'کوردفیت (KurdFit) — کیتۆ، خوارن و هێزا لەش و دەروونی')}
             </span>
@@ -218,7 +214,8 @@ export const GoogleLoginGate: React.FC<GoogleLoginGateProps> = ({
           >
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                <span className="font-bold text-amber-300 flex items-center gap-2">
+                  <KurdFitLogoBadge size="xs" />
                   <Sparkles className="w-4 h-4" aria-hidden="true" />
                   {tr('ئەزموونێکی شاهانە لە کوردفیت بۆ سۆرانی و بادینی', 'سەربۆڕەکا شاهانە ل کوردفیت ب سۆرانی و بادینی')}
                 </span>
@@ -454,7 +451,10 @@ export const GoogleLoginGate: React.FC<GoogleLoginGateProps> = ({
               <div className="grid sm:grid-cols-2 gap-2.5 text-xs">
                 {[
                   tr('ڕووکاری تەواوی گۆڵد و ڕەش (24K Gold CSS) + جلی شاهانەی پاندا', 'ڕووکارێ تەمامێ گۆڵد و ڕەش (24K Gold CSS) + جلکێن شاهانە یێن پاندای'),
-                  tr('چاتی بێسنوور لەگەڵ زیرەکی دەستکرد و خوێندنەوەی قاپی خواردن', 'چاتێ بێ سنۆر دگەل ژیریا دەستکرد و خویندنا سەحنێ خوارنێ'),
+                  tr(
+                    '٣٠ پرسیار لە ڕۆژێکدا بۆ زیرەکی دەستکرد لە PRO (بێبەرامبەر: ٥ پرسیار بۆ هەتاهەتایە)',
+                    '٣٠ پسیار د ڕۆژێ دا بۆ ژیریا دەستکرد د PRO دا (بێ بەرامبەر: ٥ پسیار بۆ هەتا هەتایە)'
+                  ),
                   tr('تۆماری مێژوویی کیتۆن و شەکری خوێن لەسەر هێڵی کات', 'تۆمارا مێژوویی یا کیتۆن و شەکرێ ل سەر هێلا دەمێ'),
                   tr('سووڕی ڕاهێنانی Deload / Total Volume و ڕاپۆڕتی چاپکراوی PDF', 'سووڕێ ڕاهێنانا Deload / Total Volume و ڕاپۆرتا چاپکری یا PDF'),
                   tr('لیستی کڕینی مارکێت بەپێی پلان و پێوانەکانی جەستە (Split View)', 'لیستا کڕینا مارکێتێ ب پلان و پیڤانێن لەشی (Split View)'),
@@ -964,7 +964,9 @@ export const GoogleLoginGate: React.FC<GoogleLoginGateProps> = ({
           </div>
 
           <div className="luxury-card royal-shimmer rounded-3xl p-8 sm:p-10 text-center space-y-5 bg-gradient-to-br from-lime-500/10 via-slate-900/95 to-cyan-500/10 border-lime-400/35">
-            <Sparkles className="w-10 h-10 text-lime-400 mx-auto" aria-hidden="true" />
+            <div className="flex justify-center">
+              <KurdFitLogoBadge size="lg" />
+            </div>
             <h2 className="text-2xl sm:text-4xl font-extrabold luxury-gradient-text">
               {tr('ئامادەیت بۆ گۆڕانکاریی ڕاستەقینە؟', 'بەرهەڤی بۆ گوهۆرینا ڕاستەقینە؟')}
             </h2>

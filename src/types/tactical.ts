@@ -17,6 +17,14 @@ export type TacticalActivityMode =
 
 export type HazardKind = 'dark' | 'traffic' | 'rough_terrain';
 
+export interface TacticalRunLocation {
+  id: string;
+  nameKu: string;
+  lat: number;
+  lng: number;
+  isPreset?: boolean;
+}
+
 export interface TacticalRoutePoint {
   idx: number;
   xPct: number; // 0-100 canvas normalized coordinate
@@ -72,6 +80,8 @@ export interface TacticalRunSession {
   isMidnightRun: boolean;
   is4AmClub: boolean;
   isGpsLive?: boolean;
+  locationNameKu?: string;
+  selectedLocation?: TacticalRunLocation | null;
 }
 
 export interface Feature107Item {
@@ -240,4 +250,5 @@ export interface TacticalStoreState {
   comebackStagePct: number;
   lockScreenQuoteKu: string;
   emergencyContactKu: string;
+  selectedRunLocation?: TacticalRunLocation | null;
 }

@@ -46,9 +46,9 @@ const MEAL_TYPE_KU: Record<string, string> = {
 };
 
 const ZindooFitReportLogo: React.FC = () => (
-  <div className="w-16 h-16 rounded-xl bg-black border border-slate-300 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+  <div className="w-16 h-16 rounded-xl bg-white border border-slate-300 p-1 flex items-center justify-center shrink-0 overflow-hidden">
     <img
-      src={APP_MEDIA.zindfitLogo}
+      src={APP_MEDIA.kurdfitLogo}
       alt="لۆگۆی فەرمی کوردفیت"
       className="w-full h-full object-contain"
       referrerPolicy="no-referrer"
@@ -377,9 +377,14 @@ const ReportSheetContent: React.FC<{
 
       {/* BOTTOM FOOTER WITH کوردفیت */}
       <div className="border-t-2 border-emerald-600 pt-4 mt-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white font-black flex items-center justify-center text-xs">
-            ک
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-white border border-slate-300 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+            <img
+              src={APP_MEDIA.kurdfitLogo}
+              alt="لۆگۆی کوردفیت"
+              className="w-full h-full object-contain"
+              referrerPolicy="no-referrer"
+            />
           </div>
           <div>
             <div className="text-base font-black text-emerald-800">کوردفیت</div>
@@ -418,7 +423,7 @@ export const PrintableProgressReport: React.FC<PrintableProgressReportProps> = (
     setDownloadingPdf(true);
     setPdfNotice('');
     try {
-      const filename = `ZindFit-Report-${todayLog.dateKey}.pdf`;
+      const filename = `KurdFit-Report-${todayLog.dateKey}.pdf`;
       await downloadHtmlSheetAsPdf(sheetRef.current, filename);
       setPdfNotice(tr(`ڕاپۆڕت بە سەرکەوتوویی داگیرا (${filename})`, `ڕاپۆرت ب سەرکەفتن هاتە داگرتن (${filename})`));
     } catch {

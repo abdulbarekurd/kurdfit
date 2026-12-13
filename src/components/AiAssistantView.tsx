@@ -18,8 +18,20 @@ import {
 import { analyzeFoodKurdish, askGeminiKurdish } from '../services/geminiService';
 import { Dialect, UserProfile } from '../types/zindoofit';
 import { useTr } from '../context/DialectContext';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
+import { ProBadge } from './ProfileAndMemberModal';
+import {
+  FREE_LIFETIME_AI_LIMIT,
+  PRO_DAILY_AI_LIMIT,
+  getActiveQuotaUserUid,
+  getLifetimeFreeAiUsed,
+  getUsedAiQuota,
+  subscribeAiQuotaUsage,
+  subscribeLifetimeFreeAiUsage,
+} from '../utils/aiQuota';
 
 interface AiAssistantViewProps {
+  userUid?: string;
   dialect: Dialect;
   profile: UserProfile | null;
   freeChatsUsed: number;
@@ -118,6 +130,7 @@ async function compressFoodPhoto(file: File): Promise<{ base64: string; mimeType
 }
 
 export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
+  userUid,
   dialect,
   freeChatsUsed,
   isVip,
@@ -126,6 +139,34 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
   onGoVip,
 }) => {
   const { tr } = useTr();
+  const effectiveUid = userUid || getActiveQuotaUserUid();
+  const [liveFreeUsed, setLiveFreeUsed] = useState<number>(() =>
+    Math.max(freeChatsUsed, getLifetimeFreeAiUsed(effectiveUid))
+  );
+  const [assistantUsed, setAssistantUsed] = useState<number>(() =>
+    getUsedAiQuota(effectiveUid, 'ai_assistant')
+  );
+  const [foodAnalyzeUsed, setFoodAnalyzeUsed] = useState<number>(() =>
+    getUsedAiQuota(effectiveUid, 'food_analyze')
+  );
+
+  useEffect(() => {
+    setLiveFreeUsed(Math.max(freeChatsUsed, getLifetimeFreeAiUsed(effectiveUid)));
+    setAssistantUsed(getUsedAiQuota(effectiveUid, 'ai_assistant'));
+    setFoodAnalyzeUsed(getUsedAiQuota(effectiveUid, 'food_analyze'));
+    const unsubDaily = subscribeAiQuotaUsage((key, used) => {
+      if (key === 'ai_assistant') setAssistantUsed(used);
+      if (key === 'food_analyze') setFoodAnalyzeUsed(used);
+    });
+    const unsubLifetime = subscribeLifetimeFreeAiUsage((used) => {
+      setLiveFreeUsed((prev) => Math.max(prev, used));
+    });
+    return () => {
+      unsubDaily();
+      unsubLifetime();
+    };
+  }, [effectiveUid, freeChatsUsed]);
+
   const welcomeText = tr(
     'سڵاو! من «یارمەتیدەری تۆ»م لە کوردفیت. بە دەنگ یان نووسین پرسیار دەربارەی ڕاهێنانی جیم، هاندان، کیتۆ یان خواردن بکە.',
     'سلاڤ! ئەز «هاریکارێ تە» مە د کوردفیت دا. ب دەنگ یان نڤیسین پسیارێ ل سەر ڕاهێنانا جیمێ، هاندان، کیتۆ یان خوارنێ بکە.'
@@ -186,7 +227,12 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
     };
   }, []);
 
-  const isLocked = !isVip && freeChatsUsed >= 1;
+  const effectiveFreeUsed = Math.max(freeChatsUsed, liveFreeUsed);
+  const vipGateLocked = !isVip && effectiveFreeUsed >= FREE_LIFETIME_AI_LIMIT;
+  const activeUsedQuota = mode === 'lens' ? foodAnalyzeUsed : assistantUsed;
+  const activeRemainingQuota = Math.max(0, PRO_DAILY_AI_LIMIT - activeUsedQuota);
+  const dailyQuotaLocked = isVip && activeUsedQuota >= PRO_DAILY_AI_LIMIT;
+  const isLocked = vipGateLocked || dailyQuotaLocked;
 
   const speakText = (msgId: string, text: string) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -313,6 +359,8 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
         },
       ]);
 
+      setAssistantUsed(getUsedAiQuota(effectiveUid, 'ai_assistant'));
+      setLiveFreeUsed(Math.max(freeChatsUsed, getLifetimeFreeAiUsed(effectiveUid)));
       if (res.ok) {
         if (autoSpeak) {
           speakText(assistantId, res.text);
@@ -396,6 +444,8 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
         dialect,
       });
 
+      setFoodAnalyzeUsed(getUsedAiQuota(effectiveUid, 'food_analyze'));
+      setLiveFreeUsed(Math.max(freeChatsUsed, getLifetimeFreeAiUsed(effectiveUid)));
       if (res.ok && res.text.trim()) {
         setScanResult(res.text);
         try {
@@ -435,23 +485,53 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
     }
   };
 
-  const remainingFree = Math.max(0, 1 - freeChatsUsed);
+  const remainingFree = Math.max(0, FREE_LIFETIME_AI_LIMIT - effectiveFreeUsed);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-white">
-            {tr('یارمەتیدەری تۆ — ژیریی دەستکرد و دەنگ', 'هاریکارێ تە — ژیریا دەستکرد و دەنگ')}
-          </h2>
-          <p className="text-sm text-slate-400 mt-1">
-            {isVip
-              ? tr('ئەندامێتی VIP چالاکە — بەکارهێنانی بێسنوور', 'ئەندامبوونا VIP چالاکە — بکارئینانا بێسنوور')
-              : tr(
-                  `ژمارەی نامەی خۆڕایی ماوە: ${remainingFree} لە ١`,
-                  `ژمارا نامێن بێ بەرامبەر یێن ماین: ${remainingFree} ژ ١`
-                )}
-          </p>
+        <div className="flex items-start gap-3">
+          <KurdFitLogoBadge size="xs" className="mt-0.5" />
+          <div>
+            <h2 className="text-2xl font-bold text-white flex flex-wrap items-center gap-2">
+              <span>{tr('یارمەتیدەری تۆ — ژیریی دەستکرد و دەنگ', 'هاریکارێ تە — ژیریا دەستکرد و دەنگ')}</span>
+              {isVip && <ProBadge compact />}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mt-1">
+              {isVip ? (
+                <>
+                  <span className="text-amber-300 font-bold">
+                    {tr('ئەندامێتی PRO چالاکە (٣٠ پرسیار / ڕۆژ)', 'ئەندامبوونا PRO چالاکە (٣٠ پسیار / ڕۆژ)')}
+                  </span>
+                  <span className="text-slate-600">·</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-lg border font-mono-num font-bold ${
+                      dailyQuotaLocked
+                        ? 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                        : 'bg-slate-900 border-white/10 text-lime-300'
+                    }`}
+                  >
+                    {mode === 'lens'
+                      ? tr(`شیکەرەوەی خواردن: ${activeRemainingQuota} / ${PRO_DAILY_AI_LIMIT}`, `شیکەرێ خوارنێ: ${activeRemainingQuota} / ${PRO_DAILY_AI_LIMIT}`)
+                      : tr(`یارمەتیدەری تۆ: ${activeRemainingQuota} / ${PRO_DAILY_AI_LIMIT}`, `هاریکارێ تە: ${activeRemainingQuota} / ${PRO_DAILY_AI_LIMIT}`)}
+                  </span>
+                </>
+              ) : (
+                <span
+                  className={`px-2.5 py-0.5 rounded-lg border font-mono-num font-bold ${
+                    vipGateLocked
+                      ? 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                      : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                  }`}
+                >
+                  {tr(
+                    `پرسیاری بێبەرامبەر (بۆ هەتاهەتایە): ${remainingFree} / ${FREE_LIFETIME_AI_LIMIT}`,
+                    `پسیارێن بێ بەرامبەر (هەتا هەتایە): ${remainingFree} / ${FREE_LIFETIME_AI_LIMIT}`
+                  )}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-900 border border-white/10">
@@ -482,18 +562,21 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
         </div>
       </div>
 
-      {isLocked && (
+      {vipGateLocked && (
         <div className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <Lock className="w-6 h-6 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
             <div>
               <h3 className="text-base font-bold text-amber-200">
-                {tr('نامە خۆڕاییەکەت بەکارهێناوە', 'تە ناما خۆ یا بێ بەرامبەر بکارئینا')}
+                {tr(
+                  `هەموو ${FREE_LIFETIME_AI_LIMIT} پرسیارە بێبەرامبەرەکەت بۆ هەتاهەتایە بەکارهێناوە`,
+                  `تە هەمی ${FREE_LIFETIME_AI_LIMIT} پسیارێن بێ بەرامبەر بۆ هەتا هەتایە بکارئینانە`
+                )}
               </h3>
               <p className="text-sm text-amber-100/80 mt-0.5">
                 {tr(
-                  'بۆ بەردەوامبوون لە گفتوگۆی بێسنوور لەگەڵ «یارمەتیدەری تۆ»، شیکردنەوەی قاپ و دروستکردنی پلانی کیتۆ و جیم، ئەندامێتی VIP چالاک بکە.',
-                  'بۆ بەردەوامبوونێ د گۆتوبێژا بێسنوور دگەل «هاریکارێ تە»، شیکاریا سەحنی و چێکرنا پلانا کیتۆ و جیمێ، ئەندامبوونا VIP چالاک بکە.'
+                  `بۆ وەرگرتنی ${PRO_DAILY_AI_LIMIT} پرسیار لە ڕۆژێکدا لەگەڵ «یارمەتیدەری تۆ»، شیکەرەوەی خواردن و پلانی کیتۆ و جیم، پاکێجی PRO بکڕە.`,
+                  `بۆ وەرگرتنا ${PRO_DAILY_AI_LIMIT} پسیاران د ڕۆژێ دا دگەل «هاریکارێ تە»، شیکەرێ خوارنێ و پلانا کیتۆ و جیمێ، پاکێجا PRO بکڕە.`
                 )}
               </p>
             </div>
@@ -503,8 +586,25 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
             onClick={onGoVip}
             className="px-5 py-2.5 rounded-xl bg-lime-400 text-slate-950 font-bold text-sm hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0"
           >
-            {tr('چالاککردنی VIP بە نرخی گونجاو', 'چالاککرنا VIP ب بهایەکێ گونجای')}
+            {tr('کڕین و چالاککردنی PRO (٣٠ پرسیار / ڕۆژ)', 'کڕین و چالاککرنا PRO (٣٠ پسیار / ڕۆژ)')}
           </button>
+        </div>
+      )}
+
+      {dailyQuotaLocked && (
+        <div className="rounded-2xl border border-rose-400/40 bg-rose-500/15 p-4 flex items-center gap-3 text-xs sm:text-sm text-rose-100 font-bold">
+          <Lock className="w-5 h-5 text-rose-300 shrink-0" aria-hidden="true" />
+          <span>
+            {mode === 'lens'
+              ? tr(
+                  `سنووری ڕۆژانەی ${PRO_DAILY_AI_LIMIT} پشکنینی خواردنی PROت تەواو بووە بۆ ئەمڕۆ. سبەینێ بە شێوەی خۆکار نوێ دەبێتەوە.`,
+                  `سنۆرێ ڕۆژانە یێ ${PRO_DAILY_AI_LIMIT} پشکنینێن خوارنێ یێن PRO بۆ ئەڤرۆ تەمام بوویە. سوبەهی ب شێوەیێ خۆکار نوو دبیتەڤە.`
+                )
+              : tr(
+                  `سنووری ڕۆژانەی ${PRO_DAILY_AI_LIMIT} پرسیاری PROت بۆ ئەم زیرەکییە تەواو بووە. سبەینێ بە شێوەی خۆکار نوێ دەبێتەوە.`,
+                  `سنۆرێ ڕۆژانە یێ ${PRO_DAILY_AI_LIMIT} پسیارێن PRO بۆ ڤێ ژیریا دەستکرد تەمام بوویە. سوبەهی ب شێوەیێ خۆکار نوو دبیتەڤە.`
+                )}
+          </span>
         </div>
       )}
 
@@ -914,8 +1014,10 @@ export const AiAssistantView: React.FC<AiAssistantViewProps> = ({
               }}
               disabled={isLocked || loading}
               placeholder={
-                isLocked
-                  ? tr('پێویستە ئەندامێتی VIP چالاک بکەیت...', 'پێدڤیە ئەندامبوونا VIP چالاک بکەی...')
+                dailyQuotaLocked
+                  ? tr('سنووری ٣٠ پرسیاری ئەمڕۆ تەواو بوو...', 'سنۆرێ ٣٠ پسیارێن ئەڤرۆ تەمام بوو...')
+                  : vipGateLocked
+                  ? tr('پێویستە ئەندامێتی PRO / VIP چالاک بکەیت...', 'پێدڤیە ئەندامبوونا PRO / VIP چالاک بکەی...')
                   : isListening
                   ? tr('گوێ دەگرم — قسە بکە...', 'گوهـ لێ دگرم — باخڤە...')
                   : tr('پرسیارەکەت بنووسە...', 'پسیارا خۆ بنڤیسە...')

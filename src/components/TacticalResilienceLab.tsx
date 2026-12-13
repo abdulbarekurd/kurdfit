@@ -75,17 +75,19 @@ export const TacticalResilienceLab: React.FC<TacticalResilienceLabProps> = ({
   // #27 Cold Exposure Timer
   const [coldSec, setColdSec] = useState(0);
   const [coldRunning, setColdRunning] = useState(false);
-  const [coldHrAfter, setColdHrAfter] = useState(64);
+  const [coldHrAfter, setColdHrAfter] = useState(0);
 
-  // #9 4x4x48 Next Leg Countdown
-  const [nextLegSec, setNextLegSec] = useState(4 * 3600 - 420);
+  // #9 4x4x48 Next Leg Countdown (runs only when user starts a leg or timer)
+  const [nextLegSec, setNextLegSec] = useState(4 * 3600);
+  const [legTimerActive, setLegTimerActive] = useState(false);
 
   useEffect(() => {
+    if (!legTimerActive) return;
     const id = window.setInterval(() => {
       setNextLegSec((s) => (s > 0 ? s - 1 : 4 * 3600));
     }, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [legTimerActive]);
 
   useEffect(() => {
     if (!microRestActive) return;
@@ -126,6 +128,7 @@ export const TacticalResilienceLab: React.FC<TacticalResilienceLabProps> = ({
       willpowerScore: Math.min(100, prev.willpowerScore + 2),
     }));
     setNextLegSec(4 * 3600);
+    setLegTimerActive(true);
     setNoticeKu(`قۆناغی #${legIndex} لە تەحەدای 4x4x48 نوێ کرایەوە.`);
   };
 
@@ -163,7 +166,11 @@ export const TacticalResilienceLab: React.FC<TacticalResilienceLabProps> = ({
   };
 
   const handleLogColdExposure = async () => {
-    const dur = Math.max(15, coldSec);
+    if (coldSec <= 0) {
+      setNoticeKu('سەرەتا تایمەری ئاوی سارد دەست پێ بکە پێش تۆمارکردن.');
+      return;
+    }
+    const dur = coldSec;
     setColdRunning(false);
     onPatchState((prev) => ({
       ...prev,
@@ -240,8 +247,17 @@ export const TacticalResilienceLab: React.FC<TacticalResilienceLabProps> = ({
                 <h3 className="text-sm font-extrabold text-white">تەحەدای 4x4x48 (#٩)</h3>
                 <p className="text-xs text-slate-400">٤ میل (٦.٤٤ کم) هەر ٤ کاتژمێر جارێک — ١٢ قۆناغ</p>
               </div>
-              <div className="text-xs font-mono-num px-3 py-1.5 rounded-xl bg-red-500/15 border border-red-400/30 text-red-300 font-bold">
-                قۆناغی داهاتوو: {formatDurationKu(nextLegSec)}
+              <div className="flex items-center gap-2">
+                <div className="text-xs font-mono-num px-3 py-1.5 rounded-xl bg-red-500/15 border border-red-400/30 text-red-300 font-bold">
+                  قۆناغی داهاتوو: {formatDurationKu(nextLegSec)}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLegTimerActive((a) => !a)}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-white/10 text-xs font-bold text-slate-200 hover:border-lime-400/40"
+                >
+                  {legTimerActive ? 'وەستانی تایمەر' : 'دەستپێکی ٤ کاتژمێر'}
+                </button>
               </div>
             </div>
 
@@ -315,7 +331,9 @@ export const TacticalResilienceLab: React.FC<TacticalResilienceLabProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const nextKm = Number((5 + Math.random() * 15).toFixed(1));
+                  const presetTargets = [5, 8, 10, 12, 15, 20];
+                  const currIdx = presetTargets.indexOf(state.unknownDistanceTargetKm);
+                  const nextKm = presetTargets[(currIdx + 1) % presetTargets.length];
                   onPatchState((prev) => ({
                     ...prev,
                     unknownDistanceTargetKm: nextKm,
@@ -738,7 +756,7 @@ export const TacticalResilienceLab: React.FC<TacticalResilienceLabProps> = ({
                   <input
                     type="number"
                     value={coldHrAfter}
-                    onChange={(e) => setColdHrAfter(Number(e.target.value) || 64)}
+                    onChange={(e) => setColdHrAfter(Math.max(0, Number(e.target.value) || 0))}
                     className="w-16 rounded-lg bg-slate-950 border border-white/10 px-2 py-1 text-white font-mono-num"
                   />
                 </label>

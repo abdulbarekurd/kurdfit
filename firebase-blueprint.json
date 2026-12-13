@@ -23,7 +23,7 @@
         "dailyWaterGoalMl": { "type": "integer" },
         "xp": { "type": "integer" },
         "streakDays": { "type": "integer" },
-        "freeAiChatsUsed": { "type": "integer" },
+        "freeAiChatsUsed": { "type": "integer", "description": "Lifetime count of free AI questions used by non-PRO users (capped at 5 forever)." },
         "vipStatus": { "type": "string", "enum": ["free", "pending", "active"], "maxLength": 16 },
         "vipPlan": { "type": "string", "maxLength": 40 },
         "vipActivatedAtMs": { "type": "integer" },
@@ -39,6 +39,10 @@
         "ramadanMode": { "type": "boolean" },
         "customTheme": { "type": "string", "enum": ["cyber", "gold", "amethyst", "crimson"], "maxLength": 16 },
         "trialStartedAt": { "type": "string", "format": "date-time" },
+        "pushupProExpiresAtMs": { "type": "integer" },
+        "pushupProLastClaimAtMs": { "type": "integer" },
+        "pushupProBonusCount": { "type": "integer" },
+        "lastPushupRewardWorkoutId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -208,6 +212,7 @@
         "accuracyPct": { "type": "integer" },
         "strictMode": { "type": "boolean" },
         "cameraUsed": { "type": "boolean" },
+        "unbrokenPushups": { "type": "integer" },
         "distanceKm": { "type": "number" },
         "notesKu": { "type": "string", "maxLength": 400 },
         "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
@@ -274,6 +279,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "displayName", "xp", "streakDays", "level", "updatedAt"]
+    },
+    "AiDailyQuota": {
+      "title": "AiDailyQuota",
+      "description": "Per-user daily request counters across the 5 AI features for PRO/trial/admin users (capped at 30/day each).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "ai_assistant": { "type": "integer" },
+        "food_analyze": { "type": "integer" },
+        "motivation_help": { "type": "integer" },
+        "drill_sergeant": { "type": "integer" },
+        "workout_ai": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateKey", "updatedAt"]
     }
   },
   "firestore": {
@@ -308,6 +329,10 @@
     "/users/{userId}/gogginsWorkouts/{workoutId}": {
       "schema": { "$ref": "#/entities/GogginsWorkoutSession" },
       "description": "Private camera-tracked and challenge workout history."
+    },
+    "/users/{userId}/aiDailyQuotas/{dateKey}": {
+      "schema": { "$ref": "#/entities/AiDailyQuota" },
+      "description": "Per-user daily AI request usage counters for PRO/trial/admin users (max 30 requests/day per AI tool)."
     },
     "/discount_codes/{codeId}": {
       "schema": { "$ref": "#/entities/DiscountCode" },

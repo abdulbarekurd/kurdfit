@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Bell, CheckCheck, Wifi, X } from 'lucide-react';
 import { NotificationItem } from '../types/zindoofit';
 import { useTr } from '../context/DialectContext';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 interface NotificationsDrawerProps {
   open: boolean;
@@ -34,6 +35,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
       <div className="w-full max-w-md bg-[#0B1018] border-l border-white/10 h-full p-5 flex flex-col gap-4 overflow-y-auto">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-bold text-white flex items-center gap-2">
+            <KurdFitLogoBadge size="xs" />
             <Bell className="w-5 h-5 text-lime-400" aria-hidden="true" />
             {tr('ئاگادارکردنەوە هاوبەشەکان', 'ئاگەهدارکرنێن هەڤپشک')}
           </h3>

@@ -45,6 +45,7 @@ import {
 } from '../types/zindoofit';
 import { VipPaymentsView } from './VipPaymentsView';
 import { useTr } from '../context/DialectContext';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 interface VipLuxuryHubViewProps {
   profile: UserProfile | null;
@@ -208,8 +209,8 @@ export const VipLuxuryHubView: React.FC<VipLuxuryHubViewProps> = ({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const beatTimerRef = useRef<number | null>(null);
 
-  // Family Sharing
-  const [familyMembers, setFamilyMembers] = useState<string[]>(['ئەندامی خێزان ١ (دایک/باوک)']);
+  // Family Sharing (starts empty until user adds members)
+  const [familyMembers, setFamilyMembers] = useState<string[]>([]);
   const [newFamilyEmail, setNewFamilyEmail] = useState('');
 
   // Nutritionist / Priority Support
@@ -337,7 +338,8 @@ export const VipLuxuryHubView: React.FC<VipLuxuryHubViewProps> = ({
         className="luxury-card rounded-3xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-5"
       >
         <div className="space-y-2 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs font-bold">
+            <KurdFitLogoBadge size="sm" />
             <span className="text-amber-300 flex items-center gap-1.5">
               <Crown className="w-4 h-4" />{' '}
               {tr('ستۆدیۆی شاهانەی VIP — ٤٠ تایبەتمەندیی تایبەت', 'ستۆدیۆیا شاهانە یا VIP — ٤٠ تایبەتمەندیێن تایبەت')}
@@ -563,11 +565,14 @@ export const VipLuxuryHubView: React.FC<VipLuxuryHubViewProps> = ({
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
           <div className="max-w-2xl w-full luxury-card rounded-3xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                  <Crown className="w-4 h-4" /> {tr('تایبەتمەندیی شاهانەی VIP', 'تایبەتمەندیا شاهانە یا VIP')}
+              <div className="flex items-center gap-3">
+                <KurdFitLogoBadge size="xs" />
+                <div>
+                  <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                    <Crown className="w-4 h-4" /> {tr('تایبەتمەندیی شاهانەی VIP', 'تایبەتمەندیا شاهانە یا VIP')}
+                  </div>
+                  <h3 className="text-xl font-extrabold text-white mt-1">{tr(openModule.titleKu)}</h3>
                 </div>
-                <h3 className="text-xl font-extrabold text-white mt-1">{tr(openModule.titleKu)}</h3>
               </div>
               <button
                 type="button"

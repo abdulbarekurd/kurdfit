@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Award, EyeOff, Flame, Heart, MessageSquarePlus, Sprout, Trophy, Users } from 'lucide-react';
 import { CommunityPost, LeaderboardEntry, UserProfile } from '../types/zindoofit';
-import { VipBadge } from './ProfileAndMemberModal';
+import { ProBadge } from './ProfileAndMemberModal';
 import { useTr } from '../context/DialectContext';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 interface CommunityGamificationViewProps {
   profile: UserProfile | null;
@@ -27,7 +28,7 @@ export const CommunityGamificationView: React.FC<CommunityGamificationViewProps>
   const [category, setCategory] = useState<'story' | 'question'>('question');
   const [titleKu, setTitleKu] = useState('');
   const [bodyKu, setBodyKu] = useState('');
-  const [challenge30Days, setChallenge30Days] = useState(true);
+  const [challenge30Days, setChallenge30Days] = useState(false);
   const [challenge10kSteps, setChallenge10kSteps] = useState(false);
 
   const xp = profile?.xp || 0;
@@ -138,6 +139,7 @@ export const CommunityGamificationView: React.FC<CommunityGamificationViewProps>
         <div className="glass-panel rounded-2xl p-5 space-y-4">
           <div className="space-y-1">
             <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <KurdFitLogoBadge size="xs" />
               <Users className="w-5 h-5 text-cyan-300" aria-hidden="true" />
               {tr('ئەندامان و ڕیزبەندیی هەفتە', 'ئەندام و ڕێزبەندیا حەفتیێ')}
             </h3>
@@ -181,7 +183,7 @@ export const CommunityGamificationView: React.FC<CommunityGamificationViewProps>
                         </div>
                       )}
                       <span className="font-semibold text-white truncate">{entry.displayName}</span>
-                      {entry.isVip && <VipBadge compact />}
+                      {entry.isVip && <ProBadge compact />}
                     </div>
 
                     {isPrivateVip ? (
@@ -269,7 +271,7 @@ export const CommunityGamificationView: React.FC<CommunityGamificationViewProps>
                       />
                     )}
                     <span className="font-bold text-slate-200">{post.authorName}</span>
-                    {post.authorIsVip && <VipBadge compact />}
+                    {post.authorIsVip && <ProBadge compact />}
                     <span>
                       · {post.category === 'story' ? tr('چیرۆکی سەرکەوتن', 'چیرۆکا سەرکەفتنێ') : tr('پرسیار', 'پسیار')}
                     </span>

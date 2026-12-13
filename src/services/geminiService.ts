@@ -1,4 +1,16 @@
+import { auth } from '../firebase';
 import { Dialect } from '../types/zindoofit';
+import {
+  AiFeatureKey,
+  FREE_LIFETIME_AI_LIMIT,
+  PRO_DAILY_AI_LIMIT,
+  getActiveQuotaIsPro,
+  getActiveQuotaUserUid,
+  getLifetimeFreeAiUsed,
+  getUsedAiQuota,
+  recordAiQuotaUsed,
+  recordLifetimeFreeAiUsed,
+} from '../utils/aiQuota';
 
 export interface AiChatTurn {
   role: 'user' | 'assistant';
@@ -75,11 +87,22 @@ export interface WorkoutSummaryAiResult {
   nextTargetReps: number;
 }
 
+export interface AiQuotaPayload {
+  mode?: 'free_lifetime' | 'pro_daily';
+  featureKey: AiFeatureKey;
+  used: number;
+  limit: number;
+  remaining: number;
+  dateKey: string;
+}
+
 interface ApiJsonResponse {
   ok?: boolean;
   text?: string;
   keySlot?: number;
   error?: string;
+  quotaExceeded?: boolean;
+  quota?: AiQuotaPayload;
   analysis?: WorkoutFormAiResult;
   summary?: WorkoutSummaryAiResult;
 }
@@ -87,7 +110,8 @@ interface ApiJsonResponse {
 function postViaXhr(
   url: string,
   bodyStr: string,
-  timeoutMs: number
+  timeoutMs: number,
+  idToken?: string
 ): Promise<{ status: number; rawText: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -95,6 +119,9 @@ function postViaXhr(
     xhr.timeout = timeoutMs;
     xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.setRequestHeader('Accept', 'application/json');
+    if (idToken) {
+      xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    }
 
     xhr.onload = () => {
       resolve({ status: xhr.status, rawText: xhr.responseText || '' });
@@ -119,7 +146,8 @@ function postViaXhr(
 async function postViaFetch(
   url: string,
   bodyStr: string,
-  timeoutMs: number
+  timeoutMs: number,
+  idToken?: string
 ): Promise<{ status: number; rawText: string }> {
   const fetchFn = typeof globalThis !== 'undefined' ? globalThis.fetch : undefined;
   if (typeof fetchFn !== 'function') {
@@ -134,12 +162,16 @@ async function postViaFetch(
       : null;
 
   try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
+    if (idToken) {
+      headers.Authorization = `Bearer ${idToken}`;
+    }
     const res = await fetchFn.call(globalThis, url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
+      headers,
       credentials: 'same-origin',
       body: bodyStr,
       signal: controller ? controller.signal : undefined,
@@ -164,25 +196,84 @@ function staticHostAiUnavailableText(dialect: Dialect): string {
     : 'ئەم وەشانە سەربەخۆیە (Static/APK) بەبێ سێرڤەری دەرەکی کار دەکات. هەموو ئامرازە ناوخۆییەکان، لیستی خواردنەکان و کاتژمێر چالاکن؛ بۆ بەکارهێنانی AI، بەستەری سێرڤەر لە VITE_API_BASE_URL دابنێ.';
 }
 
+function proDailyQuotaExceededFailureText(dialect: Dialect): string {
+  return dialect === 'badini'
+    ? `تە سنۆرێ ڕۆژانە یێ ${PRO_DAILY_AI_LIMIT} پسیارێن PRO بۆ ڤێ ژیریا دەستکرد بکارئینایە. ئەڤ سنۆرە سوبەهی نوو دبیتەڤە.`
+    : `سنووری ڕۆژانەی ${PRO_DAILY_AI_LIMIT} پرسیاری PROت بۆ ئەم زیرەکییە دەستکردە تەواو کردووە. ئەم بڕە سبەینێ نوێ دەبێتەوە.`;
+}
+
+function freeLifetimeQuotaExceededFailureText(dialect: Dialect): string {
+  return dialect === 'badini'
+    ? `تە هەمی ${FREE_LIFETIME_AI_LIMIT} پسیارێن بێبەرامبەر یێن ژیانی بکارئینانە. بۆ ٣٠ پسیاران د ڕۆژێ دا، ئەندامبوونا PRO چالاک بکە.`
+    : `هەموو ${FREE_LIFETIME_AI_LIMIT} پرسیارە بێبەرامبەرەکەت بۆ هەتاهەتایە بەکارهێناوە. بۆ ٣٠ پرسیار لە ڕۆژێکدا، پاکێجی PRO بکڕە یان تاقیکردنەوەکە چالاک بکە.`;
+}
+
 async function postJsonResilient(
   endpointPath: string,
   payload: Record<string, unknown>,
-  dialect: Dialect
+  dialect: Dialect,
+  featureKey: AiFeatureKey
 ): Promise<{
   ok: boolean;
   text: string;
   keySlot?: number;
+  quotaExceeded?: boolean;
+  quota?: AiQuotaPayload;
   analysis?: WorkoutFormAiResult;
   summary?: WorkoutSummaryAiResult;
 }> {
+  const uid = getActiveQuotaUserUid();
+  const isPro = getActiveQuotaIsPro();
+
+  if (!isPro && getLifetimeFreeAiUsed(uid) >= FREE_LIFETIME_AI_LIMIT) {
+    return {
+      ok: false,
+      quotaExceeded: true,
+      quota: {
+        mode: 'free_lifetime',
+        featureKey,
+        used: getLifetimeFreeAiUsed(uid),
+        limit: FREE_LIFETIME_AI_LIMIT,
+        remaining: 0,
+        dateKey: new Date().toISOString().slice(0, 10),
+      },
+      text: freeLifetimeQuotaExceededFailureText(dialect),
+    };
+  }
+
+  if (isPro && getUsedAiQuota(uid, featureKey) >= PRO_DAILY_AI_LIMIT) {
+    return {
+      ok: false,
+      quotaExceeded: true,
+      quota: {
+        mode: 'pro_daily',
+        featureKey,
+        used: getUsedAiQuota(uid, featureKey),
+        limit: PRO_DAILY_AI_LIMIT,
+        remaining: 0,
+        dateKey: new Date().toISOString().slice(0, 10),
+      },
+      text: proDailyQuotaExceededFailureText(dialect),
+    };
+  }
+
   const isFileOrigin =
     typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
   if (!API_BASE && isFileOrigin) {
     return { ok: false, text: staticHostAiUnavailableText(dialect) };
   }
 
+  let idToken = '';
+  try {
+    if (auth.currentUser) {
+      idToken = await auth.currentUser.getIdToken();
+    }
+  } catch {
+    idToken = '';
+  }
+
   const url = `${API_BASE}${endpointPath}`;
-  const bodyStr = JSON.stringify(payload);
+  const bodyStr = JSON.stringify({ ...payload, userId: uid });
 
   let status = 0;
   let rawText = '';
@@ -190,11 +281,11 @@ async function postJsonResilient(
   try {
     // Prefer XMLHttpRequest first so browser extensions hooking or throwing on window.fetch never block AI calls
     if (typeof XMLHttpRequest !== 'undefined') {
-      const res = await postViaXhr(url, bodyStr, REQUEST_TIMEOUT_MS);
+      const res = await postViaXhr(url, bodyStr, REQUEST_TIMEOUT_MS, idToken);
       status = res.status;
       rawText = res.rawText;
     } else {
-      const res = await postViaFetch(url, bodyStr, REQUEST_TIMEOUT_MS);
+      const res = await postViaFetch(url, bodyStr, REQUEST_TIMEOUT_MS, idToken);
       status = res.status;
       rawText = res.rawText;
     }
@@ -203,7 +294,7 @@ async function postJsonResilient(
       return { ok: false, text: timeoutFailureText(dialect) };
     }
     try {
-      const fallbackRes = await postViaFetch(url, bodyStr, REQUEST_TIMEOUT_MS);
+      const fallbackRes = await postViaFetch(url, bodyStr, REQUEST_TIMEOUT_MS, idToken);
       status = fallbackRes.status;
       rawText = fallbackRes.rawText;
     } catch (fallbackErr) {
@@ -227,6 +318,25 @@ async function postJsonResilient(
     return { ok: false, text: payloadTooLargeText(dialect) };
   }
 
+  if (status === 429 && parsed?.quotaExceeded) {
+    const quotaMode = parsed.quota?.mode || (isPro ? 'pro_daily' : 'free_lifetime');
+    if (quotaMode === 'free_lifetime') {
+      recordLifetimeFreeAiUsed(parsed.quota?.used ?? FREE_LIFETIME_AI_LIMIT);
+    } else {
+      recordAiQuotaUsed(featureKey, parsed.quota?.used ?? PRO_DAILY_AI_LIMIT);
+    }
+    return {
+      ok: false,
+      quotaExceeded: true,
+      quota: parsed.quota,
+      text:
+        parsed.text ||
+        (quotaMode === 'free_lifetime'
+          ? freeLifetimeQuotaExceededFailureText(dialect)
+          : proDailyQuotaExceededFailureText(dialect)),
+    };
+  }
+
   if ((status === 404 || status === 405) && !API_BASE) {
     return { ok: false, text: staticHostAiUnavailableText(dialect) };
   }
@@ -239,10 +349,17 @@ async function postJsonResilient(
     };
   }
 
+  if (parsed.quota?.mode === 'free_lifetime' || !isPro) {
+    recordLifetimeFreeAiUsed(parsed.quota?.used);
+  } else {
+    recordAiQuotaUsed(featureKey, parsed.quota?.used);
+  }
+
   return {
     ok: true,
     text: parsed.text || '',
     keySlot: parsed.keySlot,
+    quota: parsed.quota,
     analysis: parsed.analysis,
     summary: parsed.summary,
   };
@@ -255,7 +372,7 @@ export async function askGeminiKurdish(
     history?: AiChatTurn[];
     mode?: 'chat' | 'fridge' | 'keto_convert';
   }
-): Promise<{ ok: boolean; text: string; keySlot?: number }> {
+): Promise<{ ok: boolean; text: string; keySlot?: number; quotaExceeded?: boolean; quota?: AiQuotaPayload }> {
   if (isCreatorQuestion(prompt)) {
     return {
       ok: true,
@@ -271,7 +388,8 @@ export async function askGeminiKurdish(
       mode: options?.mode || 'chat',
       history: options?.history || [],
     },
-    dialect
+    dialect,
+    'ai_assistant'
   );
 }
 
@@ -280,7 +398,7 @@ export async function analyzeFoodKurdish(params: {
   mimeType?: string;
   description?: string;
   dialect?: Dialect;
-}): Promise<{ ok: boolean; text: string; keySlot?: number }> {
+}): Promise<{ ok: boolean; text: string; keySlot?: number; quotaExceeded?: boolean; quota?: AiQuotaPayload }> {
   const dialect = params.dialect || 'sorani';
   return postJsonResilient(
     '/api/ai/food-analyze',
@@ -290,7 +408,8 @@ export async function analyzeFoodKurdish(params: {
       description: params.description || '',
       dialect,
     },
-    dialect
+    dialect,
+    'food_analyze'
   );
 }
 
@@ -338,7 +457,8 @@ export async function verifyWorkoutFormAi(params: {
       telemetry: params.telemetry,
       dialect,
     },
-    dialect
+    dialect,
+    'workout_ai'
   );
 
   if (!res.ok || !res.analysis) {
@@ -368,7 +488,8 @@ export async function summarizeWorkoutSessionAi(params: {
       ...params,
       dialect,
     },
-    dialect
+    dialect,
+    'workout_ai'
   );
 
   if (!res.ok || !res.summary) {
@@ -392,7 +513,7 @@ export async function askDrillSergeantKurdish(params: {
     excuseCount: number;
   };
   dialect?: Dialect;
-}): Promise<{ ok: boolean; text: string; keySlot?: number }> {
+}): Promise<{ ok: boolean; text: string; keySlot?: number; quotaExceeded?: boolean; quota?: AiQuotaPayload }> {
   const dialect = params.dialect || 'sorani';
   return postJsonResilient(
     '/api/ai/drill-sergeant',
@@ -401,7 +522,33 @@ export async function askDrillSergeantKurdish(params: {
       telemetry: params.telemetry,
       dialect,
     },
-    dialect
+    dialect,
+    'drill_sergeant'
+  );
+}
+
+export async function askMotivationSupportKurdish(params: {
+  prompt: string;
+  history?: AiChatTurn[];
+  userContext?: {
+    displayName?: string;
+    moodTag?: string;
+    age?: number;
+    streakDays?: number;
+  };
+  dialect?: Dialect;
+}): Promise<{ ok: boolean; text: string; keySlot?: number; quotaExceeded?: boolean; quota?: AiQuotaPayload }> {
+  const dialect = params.dialect || 'sorani';
+  return postJsonResilient(
+    '/api/ai/motivation-support',
+    {
+      prompt: params.prompt,
+      history: params.history || [],
+      userContext: params.userContext || {},
+      dialect,
+    },
+    dialect,
+    'motivation_help'
   );
 }
 

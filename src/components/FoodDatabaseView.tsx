@@ -14,6 +14,7 @@ import { t } from '../data/i18n';
 import { useTr } from '../context/DialectContext';
 import { AnimatedImage } from './AnimatedImage';
 import { APP_MEDIA } from '../assets/media';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 interface FoodDatabaseViewProps {
   dialect: Dialect;
@@ -143,13 +144,16 @@ export const FoodDatabaseView: React.FC<FoodDatabaseViewProps> = ({
         <div className="lg:col-span-2 glass-panel rounded-2xl p-6 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-2xl font-bold text-white">
-                {t(
-                  dialect,
-                  `بنکەدراوەی ${KURDISH_FOODS.length} خواردنی کوردی و کیتۆ`,
-                  `بنکەدراڤا ${KURDISH_FOODS.length} خوارنێن کوردی و کیتۆ`
-                )}
-              </h2>
+              <div className="flex items-center gap-3">
+                <KurdFitLogoBadge size="xs" />
+                <h2 className="text-2xl font-bold text-white">
+                  {t(
+                    dialect,
+                    `بنکەدراوەی ${KURDISH_FOODS.length} خواردنی کوردی و کیتۆ`,
+                    `بنکەدراڤا ${KURDISH_FOODS.length} خوارنێن کوردی و کیتۆ`
+                  )}
+                </h2>
+              </div>
               <button
                 type="button"
                 onClick={onToggleRamadan}

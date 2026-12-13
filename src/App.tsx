@@ -22,7 +22,6 @@ import {
   BarChart3,
   Bell,
   CalendarClock,
-  Crosshair,
   Crown,
   Dumbbell,
   Edit3,
@@ -97,13 +96,25 @@ import { PandaHeroRig } from './components/PandaHeroRig';
 import { ProLogicStudioView } from './components/ProLogicStudioView';
 import { PrintableProgressReport } from './components/PrintableProgressReport';
 import { GogginsModeView } from './components/GogginsModeView';
-import { TacticalStudioView } from './components/TacticalStudioView';
 import {
   MemberPublicProfileModal,
+  ProBadge,
   ProfileSettingsModal,
   VipBadge,
   VipCelebrationModal,
 } from './components/ProfileAndMemberModal';
+import { KurdFitLogoBadge } from './components/KurdFitLogoBadge';
+import {
+  getLifetimeFreeAiUsed,
+  loadLocalAiQuotas,
+  loadLocalLifetimeFreeAiUsed,
+  mergeAiQuotas,
+  saveLocalAiQuotas,
+  saveLocalLifetimeFreeAiUsed,
+  setActiveQuotaContext,
+  subscribeAiQuotaUsage,
+  subscribeLifetimeFreeAiUsage,
+} from './utils/aiQuota';
 
 const GOAL_LABELS_BY_DIALECT: Record<Dialect, Record<UserProfile['goal'], string>> = {
   sorani: {
@@ -234,13 +245,9 @@ export default function App() {
     ok: true,
     messageKu: 'پشکنینی پەیوەندی...',
   });
-  const [localFreeChats, setLocalFreeChats] = useState<number>(() => {
-    try {
-      return Number(localStorage.getItem('zindoofit_free_chats') || '0');
-    } catch {
-      return 0;
-    }
-  });
+  const [localFreeChats, setLocalFreeChats] = useState<number>(() =>
+    loadLocalLifetimeFreeAiUsed('guest')
+  );
   const [localMascotStyle, setLocalMascotStyle] = useState<MascotStyle>('panda');
   const [localMascotPokes, setLocalMascotPokes] = useState<number>(0);
   const [localRamadanMode, setLocalRamadanMode] = useState<boolean>(false);
@@ -292,7 +299,12 @@ export default function App() {
   const isPaidVipActive = Boolean(
     profile?.vipStatus === 'active' && (!profile.vipExpiresAtMs || profile.vipExpiresAtMs > nowMs)
   );
-  const isVipEffective = isAdmin || isPaidVipActive || trialDaysLeft > 0;
+  const pushupProDaysLeft = useMemo(() => {
+    const expMs = profile?.pushupProExpiresAtMs || 0;
+    if (!expMs || expMs <= nowMs) return 0;
+    return Math.max(1, Math.ceil((expMs - nowMs) / (1000 * 60 * 60 * 24)));
+  }, [profile?.pushupProExpiresAtMs, nowMs]);
+  const isVipEffective = isAdmin || isPaidVipActive || trialDaysLeft > 0 || pushupProDaysLeft > 0;
   const nonVipTheme: LuxuryTheme =
     profile?.customTheme && profile.customTheme !== 'gold'
       ? profile.customTheme
@@ -300,7 +312,43 @@ export default function App() {
       ? localTheme
       : 'cyber';
   const activeTheme: LuxuryTheme = isVipEffective ? 'gold' : nonVipTheme;
-  const freeChatsUsed = profile ? profile.freeAiChatsUsed : localFreeChats;
+  const freeChatsUsed = profile
+    ? Math.max(profile.freeAiChatsUsed || 0, localFreeChats, getLifetimeFreeAiUsed(user?.uid))
+    : Math.max(localFreeChats, getLifetimeFreeAiUsed('guest'));
+
+  const isVipEffectiveRef = useRef(isVipEffective);
+  isVipEffectiveRef.current = isVipEffective;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  const localFreeChatsRef = useRef(localFreeChats);
+  localFreeChatsRef.current = localFreeChats;
+
+  useEffect(() => {
+    setActiveQuotaContext({
+      uid: user?.uid || 'guest',
+      isPro: isVipEffective,
+      profileFreeUsed: profile?.freeAiChatsUsed ?? localFreeChats,
+    });
+  }, [user?.uid, isVipEffective, profile?.freeAiChatsUsed, localFreeChats]);
+
+  useEffect(() => {
+    const unsub = subscribeLifetimeFreeAiUsage((nextUsed) => {
+      const targetUid = user?.uid || 'guest';
+      setLocalFreeChats((prev) => Math.max(prev, nextUsed));
+      saveLocalLifetimeFreeAiUsed(targetUid, nextUsed);
+      if (
+        user &&
+        !isVipEffectiveRef.current &&
+        nextUsed > (profileRef.current?.freeAiChatsUsed || 0)
+      ) {
+        void updateDoc(doc(db, 'users', user.uid), {
+          freeAiChatsUsed: nextUsed,
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      }
+    });
+    return unsub;
+  }, [user]);
 
   // Sync hash-based navigation (back/forward inside standalone WebView/APK)
   useEffect(() => {
@@ -380,7 +428,10 @@ export default function App() {
   // Auth Readiness Gate & Profile bootstrap
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      const targetUid = firebaseUser?.uid || 'guest';
+      const syncedLocalFree = loadLocalLifetimeFreeAiUsed(targetUid);
       setUser(firebaseUser);
+      setLocalFreeChats(syncedLocalFree);
       setAuthReady(true);
 
       if (!firebaseUser) {
@@ -412,7 +463,7 @@ export default function App() {
             dailyWaterGoalMl: 2800,
             xp: 0,
             streakDays: 0,
-            freeAiChatsUsed: localFreeChats,
+            freeAiChatsUsed: Math.max(localFreeChatsRef.current, syncedLocalFree),
             vipStatus: 'free',
             vipPlan: '',
             vipCelebrated: true,
@@ -434,6 +485,7 @@ export default function App() {
         } else {
           const data = snap.data() as UserProfile;
           setProfile(data);
+          setLocalFreeChats(Math.max(syncedLocalFree, data.freeAiChatsUsed || 0));
           const resolvedDialect = data.dialect || dialect;
           setDialect(resolvedDialect);
           try {
@@ -455,14 +507,20 @@ export default function App() {
           const existingTrialActive = Boolean(
             !data.trialRevoked && trialMs > 0 && Date.now() - trialMs < 7 * 24 * 60 * 60 * 1000
           );
-          await syncPublicLeaderboard(data, existingAdmin || existingPaidVip || existingTrialActive);
+          const existingPushupProActive = Boolean(
+            data.pushupProExpiresAtMs && data.pushupProExpiresAtMs > Date.now()
+          );
+          await syncPublicLeaderboard(
+            data,
+            existingAdmin || existingPaidVip || existingTrialActive || existingPushupProActive
+          );
         }
       } catch (error) {
         handleFirestoreError(error, OperationType.GET, `users/${firebaseUser.uid}`);
       }
     });
     return unsub;
-  }, [localFreeChats, syncPublicLeaderboard]);
+  }, [syncPublicLeaderboard]);
 
   // Live Firestore Listeners (strictly gated on authReady && user)
   useEffect(() => {
@@ -598,6 +656,40 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/gogginsWorkouts`)
     );
 
+    const quotaDocRef = doc(db, 'users', uid, 'aiDailyQuotas', dateKey);
+    const unsubAiQuotas = onSnapshot(
+      quotaDocRef,
+      (snap) => {
+        if (snap.exists()) {
+          const remote = snap.data() as Record<string, unknown>;
+          const merged = mergeAiQuotas(loadLocalAiQuotas(uid), {
+            ai_assistant: Number(remote.ai_assistant) || 0,
+            food_analyze: Number(remote.food_analyze) || 0,
+            motivation_help: Number(remote.motivation_help) || 0,
+            drill_sergeant: Number(remote.drill_sergeant) || 0,
+            workout_ai: Number(remote.workout_ai) || 0,
+          });
+          saveLocalAiQuotas(uid, merged);
+        }
+      },
+      () => undefined
+    );
+
+    const unsubLocalQuotaSync = subscribeAiQuotaUsage(() => {
+      if (!isVipEffectiveRef.current) return;
+      const latest = loadLocalAiQuotas(uid);
+      void setDoc(
+        quotaDocRef,
+        {
+          userId: uid,
+          dateKey,
+          ...latest,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ).catch(() => undefined);
+    });
+
     return () => {
       unsubProfile();
       unsubLog();
@@ -611,6 +703,8 @@ export default function App() {
       unsubGogginsState();
       unsubGogginsPhotos();
       unsubGogginsWorkouts();
+      unsubAiQuotas();
+      unsubLocalQuotaSync();
     };
   }, [authReady, user]);
 
@@ -909,14 +1003,11 @@ export default function App() {
 
   const handleConsumeFreeChat = async () => {
     if (isVipEffective) return;
-    const nextCount = freeChatsUsed + 1;
-    setLocalFreeChats(nextCount);
-    try {
-      localStorage.setItem('zindoofit_free_chats', String(nextCount));
-    } catch {
-      // ignore storage errors
-    }
-    if (user) {
+    const targetUid = user?.uid || 'guest';
+    const nextCount = Math.max(freeChatsUsed, getLifetimeFreeAiUsed(targetUid));
+    setLocalFreeChats((prev) => Math.max(prev, nextCount));
+    saveLocalLifetimeFreeAiUsed(targetUid, nextCount);
+    if (user && nextCount > (profile?.freeAiChatsUsed || 0)) {
       try {
         await handleUpdateProfileField({ freeAiChatsUsed: nextCount });
       } catch (err) {
@@ -1159,6 +1250,118 @@ export default function App() {
     }
   };
 
+  const handleClaim100PushupProReward = async (payload: {
+    reps: number;
+    durationSec: number;
+    accuracyPct: number;
+    strictMode: boolean;
+    unbrokenPushups: number;
+    notesKu?: string;
+  }) => {
+    if (!user) {
+      throw new Error('پێویستە چووبیتە ژوورەوە بە هەژماری گۆگڵ.');
+    }
+    if (payload.unbrokenPushups < 100 || payload.reps < 100) {
+      throw new Error('پێویستە ١٠٠ شناوی بەردەوام بە کامێرا تەواو بکەیت.');
+    }
+
+    const workoutId = `gw_pro_${Date.now()}`;
+    const userRef = doc(db, 'users', user.uid);
+    const workoutRef = doc(db, 'users', user.uid, 'gogginsWorkouts', workoutId);
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const cooldownMs = 12 * 60 * 60 * 1000;
+    const nowClient = Date.now();
+
+    await runTransaction(db, async (tx) => {
+      const userSnap = await tx.get(userRef);
+      if (!userSnap.exists()) {
+        throw new Error('پڕۆفایلی بەکارهێنەر نەدۆزرایەوە.');
+      }
+      const existingData = userSnap.data() as UserProfile;
+      const lastClaimMs = Number(existingData.pushupProLastClaimAtMs || 0);
+      if (lastClaimMs > 0 && nowClient < lastClaimMs + cooldownMs) {
+        throw new Error('خەڵاتی ١٠٠ شناو هەر ١٢ کاتژمێر جارێک دەدرێت — دوای کەمێکی تر دووبارە تاقی بکەرەوە.');
+      }
+
+      const rawTrial = existingData.trialStartedAt as { toMillis?: () => number; seconds?: number } | undefined;
+      const trialStartMs =
+        rawTrial && typeof rawTrial.toMillis === 'function'
+          ? rawTrial.toMillis()
+          : rawTrial && typeof rawTrial.seconds === 'number'
+          ? rawTrial.seconds * 1000
+          : 0;
+      const activeTrialEndMs =
+        !existingData.trialRevoked && trialStartMs > 0 && trialStartMs + sevenDaysMs > nowClient
+          ? trialStartMs + sevenDaysMs
+          : 0;
+      const currentPushupProEndMs = Number(existingData.pushupProExpiresAtMs || 0);
+
+      let baseExpiryMs = nowClient;
+      if (currentPushupProEndMs > nowClient && (!activeTrialEndMs || currentPushupProEndMs >= activeTrialEndMs)) {
+        baseExpiryMs = currentPushupProEndMs;
+      } else if (activeTrialEndMs > nowClient) {
+        baseExpiryMs = activeTrialEndMs;
+      }
+
+      const nextExpiresAtMs = baseExpiryMs + sevenDaysMs;
+
+      tx.set(workoutRef, {
+        userId: user.uid,
+        exerciseId: 'pushups',
+        exerciseTitleKu: 'شناوی تەواو (تەحەدای ١٠٠ شناوی بەردەوام)',
+        reps: Math.max(100, Math.round(payload.reps)),
+        durationSec: Math.max(10, Math.round(payload.durationSec)),
+        accuracyPct: Math.max(0, Math.min(100, Math.round(payload.accuracyPct))),
+        strictMode: Boolean(payload.strictMode),
+        cameraUsed: true,
+        unbrokenPushups: Math.max(100, Math.round(payload.unbrokenPushups)),
+        distanceKm: 0,
+        notesKu: (payload.notesKu || 'تەحەدای ١٠٠ شناوی بەردەوامی کامێرا — +٧ ڕۆژ PRO بێبەرامبەر').slice(0, 350),
+        dateKey: TODAY_KEY(),
+        createdAt: serverTimestamp(),
+      });
+
+      tx.update(userRef, {
+        pushupProExpiresAtMs: nextExpiresAtMs,
+        pushupProLastClaimAtMs: nowClient,
+        pushupProBonusCount: (Number(existingData.pushupProBonusCount) || 0) + 1,
+        lastPushupRewardWorkoutId: workoutId,
+        customTheme: 'gold',
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    const prevReps = gogginsState?.totalVerifiedReps || 0;
+    const prevMin = gogginsState?.totalWorkoutMinutes || 0;
+    const prevStreak = gogginsState?.streakDays || 0;
+    const todayKey = TODAY_KEY();
+    const nextStreak = gogginsState?.lastActiveDateKey === todayKey ? Math.max(1, prevStreak) : prevStreak + 1;
+
+    await handleSaveGogginsStatePatch({
+      totalVerifiedReps: prevReps + Math.max(100, Math.round(payload.reps)),
+      totalWorkoutMinutes: prevMin + Math.max(1, Math.round(payload.durationSec / 60)),
+      lastActiveDateKey: todayKey,
+      streakDays: nextStreak,
+    });
+    await handleUpdateTodayLog({ workoutsCount: (todayLog.workoutsCount || 0) + 1 });
+
+    if (profile) {
+      await syncPublicLeaderboard(profile, true);
+    }
+
+    setLocalTheme('gold');
+    setCelebrationIsTrial(true);
+    setCelebrationOpen(true);
+    setLiveToast({
+      id: `pushup_pro_${nowClient}`,
+      titleKu: 'پیرۆزە! +٧ ڕۆژ PRO بە ١٠٠ شناوی بەردەوام',
+      bodyKu: '١٠٠ شناوی بەردەوامت بە کامێرا تەواو کرد و ٧ ڕۆژی تر ئەندامێتی PRO بێبەرامبەر زیادکرا بۆ هەژمارەکەت.',
+      category: 'vip',
+      targetUid: user.uid,
+      createdBy: user.uid,
+    });
+  };
+
   const handleMarkNotifRead = async (notifId: string) => {
     if (!user || readNotifIds.includes(notifId)) return;
     try {
@@ -1242,8 +1445,9 @@ export default function App() {
           data-theme="cyber"
           className="min-h-screen bg-[#05080F] text-slate-100 flex flex-col items-center justify-center gap-4 p-6"
         >
-          <div className="w-12 h-12 rounded-2xl border-2 border-lime-400 border-t-transparent animate-spin" />
-          <div className="text-sm font-bold text-lime-300">
+          <KurdFitLogoBadge size="xl" className="border-2 border-lime-400/70 shadow-2xl shadow-lime-400/20" />
+          <div className="w-8 h-8 rounded-full border-2 border-lime-400 border-t-transparent animate-spin" />
+          <div className="text-sm font-bold text-lime-300 text-center">
             {tr(
               'ئامادەکردنی کوردفیت و دڵنیابوونەوە لە هەژماری گۆگڵ...',
               'ئامادەکرنا کوردفیت و پشتڕاستکرنا هەژمارا گۆگڵی...'
@@ -1331,14 +1535,15 @@ export default function App() {
               onClick={() => setActiveTab('dashboard')}
               className="flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-white whitespace-nowrap hover:text-amber-300 transition-colors"
             >
-              <img
-                src={APP_MEDIA.zindfitLogo}
-                alt="لۆگۆی کوردفیت"
-                className="w-10 h-10 rounded-xl object-contain bg-black p-0.5 border border-amber-400/60 shadow-md"
-              />
+              <KurdFitLogoBadge size="md" className="border-amber-400/60" />
               <span>کوردفیت</span>
             </button>
-            {isVipEffective && <VipBadge compact />}
+            {isVipEffective && (
+              <div className="flex items-center gap-1.5">
+                <ProBadge compact />
+                <VipBadge compact />
+              </div>
+            )}
           </div>
 
           {/* Zone 2: Single-Line Navigation Links */}
@@ -1350,24 +1555,28 @@ export default function App() {
               { id: 'foods', label: labels.navFoods },
               { id: 'fasting_gym', label: labels.navFastingGym },
               { id: 'features_100', label: labels.navFeatures100 },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id as NavTab)}
-                className={`whitespace-nowrap shrink-0 pb-0.5 transition-colors border-b-2 ${
-                  activeTab === item.id
-                    ? item.id === 'goggins'
-                      ? 'text-orange-400 border-orange-400 font-bold'
-                      : 'text-lime-400 border-lime-400 font-bold'
-                    : item.id === 'goggins'
-                    ? 'border-transparent text-orange-300 hover:text-orange-200 font-bold'
-                    : 'border-transparent hover:text-white'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+            ].map((item) => {
+              const isItemActive =
+                activeTab === item.id || (item.id === 'goggins' && activeTab === 'tactical');
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id as NavTab)}
+                  className={`whitespace-nowrap shrink-0 pb-0.5 transition-colors border-b-2 ${
+                    isItemActive
+                      ? item.id === 'goggins'
+                        ? 'text-orange-400 border-orange-400 font-bold'
+                        : 'text-lime-400 border-lime-400 font-bold'
+                      : item.id === 'goggins'
+                      ? 'border-transparent text-orange-300 hover:text-orange-200 font-bold'
+                      : 'border-transparent hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
           </nav>
 
           {/* Zone 3: Profile Edit, Notifications & Sign Out */}
@@ -1438,23 +1647,12 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab('goggins')}
               className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap ${
-                activeTab === 'goggins'
-                  ? 'bg-orange-400 text-slate-950'
+                activeTab === 'goggins' || activeTab === 'tactical'
+                  ? 'bg-gradient-to-r from-orange-400 to-red-500 text-slate-950'
                   : 'bg-orange-500/15 border border-orange-400/40 text-orange-300 hover:bg-orange-500/25'
               }`}
             >
-              <Flame className="w-3.5 h-3.5" aria-hidden="true" /> {tr('دۆخی دەیڤد گۆگینز (١٠٠)', 'دۆخێ دەیڤد گۆگینز (١٠٠)')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('tactical')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap ${
-                activeTab === 'tactical'
-                  ? 'bg-red-500 text-white'
-                  : 'bg-red-500/15 border border-red-400/40 text-red-300 hover:bg-red-500/25'
-              }`}
-            >
-              <Crosshair className="w-3.5 h-3.5" aria-hidden="true" /> {labels.navTactical} (١٠٧)
+              <Flame className="w-3.5 h-3.5" aria-hidden="true" /> {tr('گۆگێنز و تاکتیکی (٢٠٧)', 'گۆگینز و تاکتیکی (٢٠٧)')}
             </button>
             <button
               type="button"
@@ -1639,8 +1837,9 @@ export default function App() {
                         />
                       )}
                       <div>
-                        <div className="text-lime-400 font-bold flex items-center gap-2">
+                        <div className="text-lime-400 font-bold flex flex-wrap items-center gap-1.5">
                           <span>{tr('بەخێربێیتەوە،', 'بخێرهاتیڤە،')} {profile?.displayName || user.displayName}</span>
+                          {isVipEffective && <ProBadge compact />}
                           {isVipEffective && <VipBadge compact />}
                         </div>
                         <div className="text-[11px] text-slate-400 font-mono-num">
@@ -1666,9 +1865,12 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                  <h1 className="text-3xl sm:text-4xl font-extrabold leading-tight luxury-gradient-text">
-                    {labels.welcomeHero}
-                  </h1>
+                  <div className="flex items-center gap-3">
+                    <KurdFitLogoBadge size="md" />
+                    <h1 className="text-3xl sm:text-4xl font-extrabold leading-tight luxury-gradient-text">
+                      {labels.welcomeHero}
+                    </h1>
+                  </div>
                   <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
                     {labels.heroSubtitle}
                   </p>
@@ -1957,7 +2159,7 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'goggins' && user && (
+        {(activeTab === 'goggins' || activeTab === 'tactical') && user && (
           <GogginsModeView
             userUid={user.uid}
             displayName={profile?.displayName || user.displayName || tr('پاڵەوان', 'قەهرەمان')}
@@ -1965,7 +2167,9 @@ export default function App() {
             todayLog={todayLog}
             isVipEffective={isVipEffective}
             trialDaysLeft={trialDaysLeft}
+            pushupProDaysLeft={pushupProDaysLeft}
             trialUsed={trialUsed}
+            initialSection={activeTab === 'tactical' ? 'tactical' : undefined}
             gogginsState={gogginsState}
             photos={gogginsPhotos}
             workouts={gogginsWorkouts}
@@ -1973,22 +2177,10 @@ export default function App() {
             onSaveStatePatch={handleSaveGogginsStatePatch}
             onAddPhoto={handleAddGogginsPhoto}
             onLogWorkout={handleLogGogginsWorkout}
+            onClaim100PushupProReward={handleClaim100PushupProReward}
             onStartFreeTrial={handleStartFreeTrial}
             onNavigateTab={setActiveTab}
             onPrintReport={() => setPrintPreviewOpen(true)}
-          />
-        )}
-
-        {activeTab === 'tactical' && user && (
-          <TacticalStudioView
-            userUid={user.uid}
-            displayName={profile?.displayName || user.displayName || tr('پاڵەوان', 'قەهرەمان')}
-            profile={profile}
-            todayLog={todayLog}
-            gogginsState={gogginsState}
-            onLogWorkout={handleLogGogginsWorkout}
-            onNavigateTab={setActiveTab}
-            onOpenGogginsCamera={() => setActiveTab('goggins')}
           />
         )}
 
@@ -2038,6 +2230,7 @@ export default function App() {
 
         {activeTab === 'ai' && (
           <AiAssistantView
+            userUid={user?.uid}
             dialect={dialect}
             profile={profile}
             freeChatsUsed={freeChatsUsed}
@@ -2079,6 +2272,7 @@ export default function App() {
             profile={profile}
             todayLog={todayLog}
             ramadanMode={ramadanMode}
+            isVipEffective={isVipEffective}
             posts={communityPosts}
             leaderboard={leaderboard}
             onNavigateTab={setActiveTab}
@@ -2158,7 +2352,7 @@ export default function App() {
           { id: 'vip', label: 'VIP', icon: Crown },
         ].map((item) => {
           const Icon = item.icon;
-          const active = activeTab === item.id;
+          const active = activeTab === item.id || (item.id === 'goggins' && activeTab === 'tactical');
           return (
             <button
               key={item.id}
@@ -2256,11 +2450,14 @@ export default function App() {
       />
 
       {/* Quiet Footer */}
-      <footer className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-4 text-center text-xs text-slate-500 border-t border-white/5 no-print">
-        {tr(
-          'کوردفیت — ژیریی لەشجوانی و کیتۆ · پەرەپێدراوە لە هەولێر لەلایەن عبدالباری (a.b.k.9)',
-          'کوردفیت — ژیریا لەشجوانی و کیتۆ · پەرەپێدای ل هەولێرێ ژ لایێ عبدالباری (a.b.k.9)'
-        )}
+      <footer className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-4 text-center text-xs text-slate-500 border-t border-white/5 no-print flex flex-col items-center gap-2">
+        <KurdFitLogoBadge size="sm" />
+        <div>
+          {tr(
+            'کوردفیت — ژیریی لەشجوانی و کیتۆ · پەرەپێدراوە لە هەولێر لەلایەن عبدالباری (a.b.k.9)',
+            'کوردفیت — ژیریا لەشجوانی و کیتۆ · پەرەپێدای ل هەولێرێ ژ لایێ عبدالباری (a.b.k.9)'
+          )}
+        </div>
       </footer>
     </div>
     </DialectProvider>

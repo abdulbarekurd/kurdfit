@@ -66,11 +66,11 @@ export const TacticalMindWarfare: React.FC<TacticalMindWarfareProps> = ({
 
   // #39 5-Question Nightly Audit
   const [audit, setAudit] = useState({
-    fullEffort: true,
-    noShortcuts: true,
+    fullEffort: false,
+    noShortcuts: false,
     noExcuses: false,
-    controlledFuel: true,
-    hardestTaskDone: true,
+    controlledFuel: false,
+    hardestTaskDone: false,
     reflectionKu: '',
   });
 
@@ -606,23 +606,29 @@ export const TacticalMindWarfare: React.FC<TacticalMindWarfareProps> = ({
               <h3 className="text-sm font-bold text-white">گرافی ئازار بۆ گەشە (#٣٧)</h3>
               <span className="text-[11px] text-slate-400">سوور: سەختی · سەوز: گەشە</span>
             </div>
-            <svg viewBox="0 0 420 110" className="w-full h-28">
-              {(() => {
-                const pts = state.painGrowthSeries;
-                const painPath = pts
-                  .map((p, i) => `${i === 0 ? 'M' : 'L'} ${18 + (i / Math.max(1, pts.length - 1)) * 384} ${95 - p.pain * 0.78}`)
-                  .join(' ');
-                const growthPath = pts
-                  .map((p, i) => `${i === 0 ? 'M' : 'L'} ${18 + (i / Math.max(1, pts.length - 1)) * 384} ${95 - p.growth * 0.78}`)
-                  .join(' ');
-                return (
-                  <>
-                    <path d={painPath} fill="none" stroke="#EF4444" strokeWidth="2.5" />
-                    <path d={growthPath} fill="none" stroke="#A3E635" strokeWidth="2.5" />
-                  </>
-                );
-              })()}
-            </svg>
+            {state.painGrowthSeries.length < 2 ? (
+              <div className="h-28 rounded-xl bg-black/40 border border-dashed border-white/10 flex items-center justify-center text-slate-400 text-center px-3">
+                هێشتا داتای گرافی ئازار بۆ گەشە تۆمار نەکراوە — دوای تۆمارکردنی مەشق و گۆڕانی هەست دەردەکەوێت.
+              </div>
+            ) : (
+              <svg viewBox="0 0 420 110" className="w-full h-28">
+                {(() => {
+                  const pts = state.painGrowthSeries;
+                  const painPath = pts
+                    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${18 + (i / Math.max(1, pts.length - 1)) * 384} ${95 - p.pain * 0.78}`)
+                    .join(' ');
+                  const growthPath = pts
+                    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${18 + (i / Math.max(1, pts.length - 1)) * 384} ${95 - p.growth * 0.78}`)
+                    .join(' ');
+                  return (
+                    <>
+                      <path d={painPath} fill="none" stroke="#EF4444" strokeWidth="2.5" />
+                      <path d={growthPath} fill="none" stroke="#A3E635" strokeWidth="2.5" />
+                    </>
+                  );
+                })()}
+              </svg>
+            )}
           </div>
 
           <div className="lg:col-span-6 tactical-surface rounded-2xl p-4 space-y-3">

@@ -14,11 +14,13 @@ import {
 } from '../types/zindoofit';
 import { useTr } from '../context/DialectContext';
 import { Feature100ToolModal } from './Feature100ToolModal';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 interface All100FeaturesHubProps {
   profile: UserProfile | null;
   todayLog: DailyLog;
   ramadanMode: boolean;
+  isVipEffective?: boolean;
   posts: CommunityPost[];
   leaderboard: LeaderboardEntry[];
   onNavigateTab: (tab: NavTab) => void;
@@ -34,6 +36,7 @@ export const All100FeaturesHub: React.FC<All100FeaturesHubProps> = ({
   profile,
   todayLog,
   ramadanMode,
+  isVipEffective = false,
   posts,
   leaderboard,
   onNavigateTab,
@@ -72,16 +75,19 @@ export const All100FeaturesHub: React.FC<All100FeaturesHubProps> = ({
     <div className="space-y-6">
       <div className="glass-panel rounded-2xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-bold text-white">
-              {tr('ناوەندی تەواوی ١٠٠ تایبەتمەندیی کوردفیت', 'ناڤەندا تەماما ١٠٠ تایبەتمەندیێن کوردفیت')}
-            </h2>
-            <p className="text-sm text-slate-400 mt-1">
-              {tr(
-                'هەر هەموو ٨ بەشەکە (١–١٠٠) لە یەک شوێندا — کلیک لەسەر هەر تایبەتمەندییەک بکە بۆ کردنەوەی ئامرازەکە ڕاستەوخۆ لێرە.',
-                'هەمی ٨ پشک (١–١٠٠) د ئێک جهدا — کلیک ل سەر هەر تایبەتمەندیەکێ بکە بۆ ڤەکرنا ئامرازی ڕاستەوخۆ ل ڤێرێ.'
-              )}
-            </p>
+          <div className="flex items-start gap-3">
+            <KurdFitLogoBadge size="xs" className="mt-0.5" />
+            <div>
+              <h2 className="text-2xl font-bold text-white">
+                {tr('ناوەندی تەواوی ١٠٠ تایبەتمەندیی کوردفیت', 'ناڤەندا تەماما ١٠٠ تایبەتمەندیێن کوردفیت')}
+              </h2>
+              <p className="text-sm text-slate-400 mt-1">
+                {tr(
+                  'هەر هەموو ٨ بەشەکە (١–١٠٠) لە یەک شوێندا — کلیک لەسەر هەر تایبەتمەندییەک بکە بۆ کردنەوەی ئامرازەکە ڕاستەوخۆ لێرە.',
+                  'هەمی ٨ پشک (١–١٠٠) د ئێک جهدا — کلیک ل سەر هەر تایبەتمەندیەکێ بکە بۆ ڤەکرنا ئامرازی ڕاستەوخۆ ل ڤێرێ.'
+                )}
+              </p>
+            </div>
           </div>
           <div className="relative w-full sm:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3" aria-hidden="true" />
@@ -151,6 +157,7 @@ export const All100FeaturesHub: React.FC<All100FeaturesHubProps> = ({
           profile={profile}
           todayLog={todayLog}
           ramadanMode={ramadanMode}
+          isVipEffective={isVipEffective}
           posts={posts}
           leaderboard={leaderboard}
           onClose={() => setActiveFeature(null)}

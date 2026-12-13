@@ -1,34 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
-  Activity,
-  AlertTriangle,
   Award,
-  BarChart3,
-  Calendar,
   Camera,
   CheckCircle2,
-  Clock,
+  Compass,
   Crown,
   Download,
   Dumbbell,
   Eye,
   Flame,
-  HeartPulse,
+  HeartHandshake,
   ImagePlus,
   Lock,
   Play,
-  Plus,
   Printer,
   RefreshCw,
   Search,
   ShieldAlert,
-  ShieldCheck,
-  Sparkles,
   Square,
-  Timer,
   Trophy,
-  UserCheck,
   Zap,
 } from 'lucide-react';
 import {
@@ -50,7 +41,44 @@ import {
   GOGGINS_CATEGORIES,
 } from '../data/goggins100Features';
 import { GogginsOnboardingModal } from './GogginsOnboardingModal';
-import { CAMERA_EXERCISES, GogginsCameraWorkoutModal } from './GogginsCameraWorkoutModal';
+import {
+  CAMERA_EXERCISES,
+  FREE_CAMERA_EXERCISE_IDS,
+  GogginsCameraWorkoutModal,
+} from './GogginsCameraWorkoutModal';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
+import { ProBadge } from './ProfileAndMemberModal';
+import { MotivationSupportAiCard } from './MotivationSupportAiCard';
+import { TacticalStudioView } from './TacticalStudioView';
+import { APP_MEDIA } from '../assets/media';
+
+export type GogginsHubSection = 'overview' | 'camera' | 'tactical' | 'transformation' | 'catalog';
+
+const FREE_GOGGINS_TOOL_KEYS = new Set<string>([
+  'cam_body_pose',
+  'cam_framing',
+  'cam_pushups',
+  'cam_squats',
+  'cam_cues',
+  'cam_summary',
+  'mind_briefing',
+  'mind_mirror',
+  'mind_cookie_jar',
+  'mind_anti_excuse',
+  'mind_breathing',
+  'keto_macros',
+  'keto_water',
+  'cond_100_pushups',
+  'cond_100_squats',
+  'cond_running',
+  'trans_baseline_photo',
+  'trans_privacy',
+  'trans_trial_banner',
+  'trans_checkout',
+  'trans_price_breakdown',
+  'trans_code_validation',
+  'trans_offline_cache',
+]);
 
 interface GogginsModeViewProps {
   userUid: string;
@@ -59,7 +87,9 @@ interface GogginsModeViewProps {
   todayLog: DailyLog;
   isVipEffective: boolean;
   trialDaysLeft: number;
+  pushupProDaysLeft?: number;
   trialUsed: boolean;
+  initialSection?: GogginsHubSection;
   gogginsState: GogginsProfileState | null;
   photos: GogginsPhotoEntry[];
   workouts: GogginsWorkoutSession[];
@@ -81,7 +111,16 @@ interface GogginsModeViewProps {
     accuracyPct: number;
     strictMode: boolean;
     cameraUsed: boolean;
+    unbrokenPushups?: number;
     distanceKm?: number;
+    notesKu?: string;
+  }) => Promise<void>;
+  onClaim100PushupProReward?: (payload: {
+    reps: number;
+    durationSec: number;
+    accuracyPct: number;
+    strictMode: boolean;
+    unbrokenPushups: number;
     notesKu?: string;
   }) => Promise<void>;
   onStartFreeTrial: () => Promise<void>;
@@ -157,7 +196,9 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
   todayLog,
   isVipEffective,
   trialDaysLeft,
+  pushupProDaysLeft = 0,
   trialUsed,
+  initialSection,
   gogginsState,
   photos,
   workouts,
@@ -165,10 +206,14 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
   onSaveStatePatch,
   onAddPhoto,
   onLogWorkout,
+  onClaim100PushupProReward,
   onStartFreeTrial,
   onNavigateTab,
   onPrintReport,
 }) => {
+  const [hubTab, setHubTab] = useState<GogginsHubSection>(initialSection || 'overview');
+  const [lockedPreviewTactical, setLockedPreviewTactical] = useState(initialSection === 'tactical');
+  const [proGateFeature, setProGateFeature] = useState<Goggins100Feature | null>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [savingOnboarding, setSavingOnboarding] = useState(false);
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
@@ -178,6 +223,15 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [activeFeature, setActiveFeature] = useState<Goggins100Feature | null>(null);
   const [antiExcuseBanner, setAntiExcuseBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSection) {
+      setHubTab(initialSection);
+      if (initialSection === 'tactical') {
+        setLockedPreviewTactical(true);
+      }
+    }
+  }, [initialSection]);
 
   // Interactive Transformation Slider & Measurements
   const [compareSlider, setCompareSlider] = useState(50);
@@ -235,11 +289,11 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
   const isUnlocked = Boolean(gogginsState?.onboardingCompleted && baselinePhoto);
 
   useEffect(() => {
-    if (!isUnlocked && !autoOpenedRef.current) {
+    if (!isUnlocked && !autoOpenedRef.current && initialSection !== 'tactical') {
       autoOpenedRef.current = true;
       setOnboardingOpen(true);
     }
-  }, [isUnlocked]);
+  }, [isUnlocked, initialSection]);
 
   useEffect(() => {
     if (gogginsState) {
@@ -319,6 +373,10 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
   }, [activeCategory, searchTerm]);
 
   const openFeatureTool = (feat: Goggins100Feature) => {
+    if (!isVipEffective && !FREE_GOGGINS_TOOL_KEYS.has(feat.toolKey)) {
+      setProGateFeature(feat);
+      return;
+    }
     void markFeatureCompleted(feat.id);
     if (feat.category === 'A') {
       const idMap: Record<string, string> = {
@@ -389,11 +447,38 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
     ctx.strokeRect(14, 14, 872, 492);
 
     ctx.fillStyle = '#F8FAFC';
-    ctx.font = 'bold 28px Vazirmatn, sans-serif';
-    ctx.fillText(`KurdFit — دۆخی دەیڤد گۆگینز | ${displayName}`, 40, 62);
+    ctx.font = 'bold 26px Vazirmatn, sans-serif';
+    ctx.fillText(`KurdFit — دۆخی دەیڤد گۆگینز | ${displayName}`, 40, 58);
     ctx.fillStyle = '#A3E635';
-    ctx.font = 'bold 20px JetBrains Mono, monospace';
-    ctx.fillText(`Verified Reps: ${totalReps}   |   Streak: ${streakDays} Days   |   Rank: ${rankInfo.rankKu}`, 40, 102);
+    ctx.font = 'bold 19px JetBrains Mono, monospace';
+    ctx.fillText(`Verified Reps: ${totalReps}   |   Streak: ${streakDays} Days   |   Rank: ${rankInfo.rankKu}`, 40, 96);
+
+    const drawLogoAndDownload = () => {
+      const logoImg = new Image();
+      const finishDownload = () => {
+        const url = canvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `kurdfit-goggins-${new Date().toISOString().slice(0, 10)}.png`;
+        a.click();
+      };
+      logoImg.onload = () => {
+        ctx.save();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(796, 26, 68, 68, 14);
+        } else {
+          ctx.rect(796, 26, 68, 68);
+        }
+        ctx.fill();
+        ctx.drawImage(logoImg, 800, 30, 60, 60);
+        ctx.restore();
+        finishDownload();
+      };
+      logoImg.onerror = finishDownload;
+      logoImg.src = APP_MEDIA.kurdfitLogo;
+    };
 
     const img1 = new Image();
     img1.onload = () => {
@@ -402,40 +487,40 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
         const img2 = new Image();
         img2.onload = () => {
           ctx.drawImage(img2, 480, 130, 380, 340);
-          const url = canvas.toDataURL('image/png');
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `kurdfit-goggins-${new Date().toISOString().slice(0, 10)}.png`;
-          a.click();
+          drawLogoAndDownload();
         };
+        img2.onerror = drawLogoAndDownload;
         img2.src = activeAfterPhoto.imageData;
       } else {
-        const url = canvas.toDataURL('image/png');
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `kurdfit-goggins-${new Date().toISOString().slice(0, 10)}.png`;
-        a.click();
+        drawLogoAndDownload();
       }
     };
     img1.src = baselinePhoto.imageData;
   };
 
-  // Show locked onboarding gate until baseline photo & age onboarding are completed
+  // Show locked onboarding gate until baseline photo & age onboarding are completed,
+  // while keeping Motivation AI & Free Tactical GPS available right below
   if (!isUnlocked) {
     return (
       <div className="space-y-6">
         <div className="rounded-3xl border border-orange-500/45 bg-gradient-to-br from-[#120C0A] via-slate-950 to-[#080B12] p-6 sm:p-10 text-center space-y-5 shadow-2xl">
-          <div className="mx-auto w-16 h-16 rounded-2xl bg-orange-500/20 border border-orange-400/50 flex items-center justify-center text-orange-400">
-            <Lock className="w-8 h-8" aria-hidden="true" />
+          <div className="flex flex-col items-center gap-3">
+            <div className="flex items-center gap-2">
+              <KurdFitLogoBadge size="md" />
+              {isVipEffective && <ProBadge />}
+            </div>
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-orange-500/20 border border-orange-400/50 flex items-center justify-center text-orange-400">
+              <Lock className="w-7 h-7" aria-hidden="true" />
+            </div>
           </div>
           <div className="space-y-2 max-w-2xl mx-auto">
-            <div className="text-xs font-extrabold text-orange-400">قۆناغی کردنەوەی دۆخی دەیڤد گۆگینز</div>
+            <div className="text-xs font-extrabold text-orange-400">ناوەندی یەکگرتووی گۆگێنز و تاکتیکی</div>
             <h2 className="text-2xl sm:text-4xl font-extrabold text-white">
-              بەخێربێیت، {displayName} — پێویستە سەرەتا ئامادەکاریی دەستپێک تەواو بکەیت
+              بەخێربێیت، {displayName} — سەرەتا ئامادەکاریی دەستپێک تەواو بکە
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
-              پێش کردنەوەی ١٠٠ تایبەتمەندییەکە و ڕاهێنانی کامێرا، پێویستە تەمەن، ئاست، ئامانج و{' '}
-              <strong className="text-amber-300">وێنەی تەواوی جەستەی ڕۆژی یەکەم</strong> تۆمار بکەیت (کە تەنها لای خۆت دەپارێزرێت).
+              پێش کردنەوەی تەواوی ١٠٠ تایبەتمەندییەکە و کامێرای ١٠٠ شناو، پێویستە تەمەن، ئاست، ئامانج و{' '}
+              <strong className="text-amber-300">وێنەی تەواوی جەستەی ڕۆژی یەکەم</strong> تۆمار بکەیت. زیرەکی دەستکردی هاندان و نەخشەی GPS بە خۆڕایی لە خوارەوە کراوەن!
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3">
@@ -449,13 +534,45 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onNavigateTab('tactical')}
-              className="px-6 py-4 rounded-2xl bg-red-500/15 border border-red-400/45 text-red-200 font-extrabold text-sm hover:bg-red-500/25 transition-colors"
+              onClick={() => setLockedPreviewTactical((v) => !v)}
+              className="px-6 py-4 rounded-2xl bg-red-500/15 border border-red-400/45 text-red-200 font-extrabold text-sm hover:bg-red-500/25 transition-colors flex items-center gap-2"
             >
-              ستۆدیۆی تاکتیکی و نەخشەی ٢D (١٠٧ تایبەتمەندی)
+              <Compass className="w-4 h-4" />
+              <span>{lockedPreviewTactical ? 'داخستنی ستۆدیۆی تاکتیکی (١٠٧)' : 'کردنەوەی نەخشەی GPS و تاکتیکی (١٠٧)'}</span>
             </button>
           </div>
         </div>
+
+        <MotivationSupportAiCard
+          displayName={displayName}
+          age={profile?.age}
+          streakDays={profile?.streakDays}
+          userUid={userUid}
+          isProActive={isVipEffective}
+          trialUsed={trialUsed}
+          onStartFreeTrial={onStartFreeTrial}
+          onOpenProUpgrade={() => onNavigateTab('vip')}
+        />
+
+        {lockedPreviewTactical && (
+          <TacticalStudioView
+            userUid={userUid}
+            displayName={displayName}
+            profile={profile}
+            todayLog={todayLog}
+            gogginsState={gogginsState}
+            isProActive={isVipEffective}
+            embeddedInHub
+            trialUsed={trialUsed}
+            onStartFreeTrial={onStartFreeTrial}
+            onOpenProUpgrade={() => onNavigateTab('vip')}
+            onLogWorkout={onLogWorkout}
+            onNavigateTab={onNavigateTab}
+            onOpenGogginsCamera={() => {
+              setOnboardingOpen(true);
+            }}
+          />
+        )}
 
         <GogginsOnboardingModal
           open={onboardingOpen}
@@ -479,33 +596,39 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
   }
 
   return (
-    <div className="space-y-8">
-      {/* Feature 94 & 95: Trial / Subscription Status Banner */}
+    <div className="space-y-6">
+      {/* Trial / PRO Subscription & 100-Pushup Challenge Status Banner */}
       <div
         className={`rounded-2xl p-4 sm:p-5 border flex flex-wrap items-center justify-between gap-4 ${
           isVipEffective
-            ? 'bg-gradient-to-r from-amber-500/15 via-slate-900 to-orange-500/10 border-amber-400/45'
+            ? 'bg-gradient-to-r from-amber-500/15 via-slate-900 to-emerald-500/10 border-amber-400/45'
             : 'bg-gradient-to-r from-rose-500/15 via-slate-900 to-orange-500/15 border-rose-400/45'
         }`}
       >
         <div className="flex items-center gap-3">
+          <KurdFitLogoBadge size="xs" />
           <span className="w-10 h-10 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
             <Crown className="w-5 h-5" />
           </span>
-          <div className="text-xs space-y-0.5">
-            <div className="font-extrabold text-white">
-              {trialDaysLeft > 0
-                ? `تاقیکردنەوەی خۆڕایی ٧ ڕۆژە چالاکە — ${trialDaysLeft} ڕۆژت ماوە`
-                : isVipEffective
-                ? 'بەشداربوونی VIP و دۆخی تەواوی گۆگینز چالاکە 👑'
-                : trialUsed
-                ? 'ماوەی تاقیکردنەوەی ٧ ڕۆژەت کۆتایی هاتووە'
-                : '٧ ڕۆژی تاقیکردنەوەی خۆڕایی بەردەستە!'}
+          <div className="text-xs space-y-1">
+            <div className="font-extrabold text-white flex flex-wrap items-center gap-2">
+              {isVipEffective && <ProBadge compact />}
+              <span>
+                {pushupProDaysLeft > 0
+                  ? `پاداشتیی ١٠٠ شناوی PRO چالاکە — ${pushupProDaysLeft} ڕۆژت ماوە`
+                  : trialDaysLeft > 0
+                  ? `تاقیکردنەوەی خۆڕایی ٧ ڕۆژە چالاکە — ${trialDaysLeft} ڕۆژت ماوە`
+                  : isVipEffective
+                  ? 'ئەندامێتی PRO و VIP و دۆخی تەواوی گۆگینز و تاکتیکی چالاکە'
+                  : trialUsed
+                  ? 'ماوەی تاقیکردنەوەی ٧ ڕۆژە تەواو بووە — دەتوانیت بە ١٠٠ شناوی بەردەوام +٧ ڕۆژ PRO وەربگریت!'
+                  : '٧ ڕۆژی بێبەرامبەری PRO + پاداشتی +٧ ڕۆژ بۆ ١٠٠ شناوی بەردەوام!'}
+              </span>
             </div>
             <div className="text-slate-300">
               {isVipEffective
-                ? 'هەموو ١٠٠ تایبەتمەندییەکە، کامێرای ژماردن و شیکارییەکان کراوەن.'
-                : 'دەتوانیت بە کۆدی داشکاندن بەشداربیت یان تاقیکردنەوەی خۆڕایی چالاک بکەیت.'}
+                ? 'هەموو ١٠٠ تایبەتمەندیی گۆگێنز، ١٠٧ تایبەتمەندیی تاکتیکی، ١٣ ڕاهێنانی کامێرا و ٣٠ پرسیاری AI لە ڕۆژێکدا کراوەن.'
+                : 'بەشە بنەڕەتییەکان (شناو، سکوات، نەخشەی GPS و ٥ پرسیاری AI بۆ هەتاهەتایە) بێبەرامبەرن؛ لە PRO دەبێتە ٣٠ پرسیار لە ڕۆژێکدا.'}
             </div>
           </div>
         </div>
@@ -513,10 +636,13 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => onNavigateTab('tactical')}
-            className="px-4 py-2 rounded-xl bg-red-500 text-white font-extrabold text-xs whitespace-nowrap hover:brightness-110"
+            onClick={() => {
+              setCameraExerciseId('pushups');
+              setCameraModalOpen(true);
+            }}
+            className="px-4 py-2 rounded-xl bg-cyan-400/20 border border-cyan-400/45 text-cyan-200 font-extrabold text-xs whitespace-nowrap hover:bg-cyan-400/30 flex items-center gap-1.5"
           >
-            ستۆدیۆی تاکتیکی و نەخشەی ٢D (١٠٧)
+            <Award className="w-3.5 h-3.5" /> تەحەدای ١٠٠ شناو (+٧ ڕۆژ PRO)
           </button>
           {!isVipEffective && !trialUsed && (
             <button
@@ -524,7 +650,7 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
               onClick={onStartFreeTrial}
               className="px-4 py-2 rounded-xl bg-lime-400 text-slate-950 font-extrabold text-xs whitespace-nowrap"
             >
-              چالاککردنی ٧ ڕۆژی خۆڕایی
+              چالاککردنی ٧ ڕۆژی بێبەرامبەر
             </button>
           )}
           <button
@@ -532,127 +658,356 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
             onClick={() => onNavigateTab('vip')}
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 text-slate-950 font-extrabold text-xs whitespace-nowrap"
           >
-            {isVipEffective ? 'بەڕێوەبردنی پاکێجی VIP و داشکاندن' : 'بەشداریکردن + کۆدی داشکاندن'}
+            {isVipEffective ? 'بەڕێوەبردنی PRO / VIP و داشکاندن' : 'چوون بۆ PRO + کۆدی داشکاندن'}
           </button>
         </div>
       </div>
 
-      {/* Main Hero: Age-Calibrated Briefing, Discipline Rank, Camera Launch & Anti-Excuse Button */}
-      <section className="grid lg:grid-cols-12 gap-6 items-stretch">
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="lg:col-span-8 rounded-3xl border border-orange-500/40 bg-gradient-to-br from-[#120B09] via-[#0B0F17] to-[#070A0F] p-6 sm:p-8 flex flex-col justify-between gap-5 shadow-2xl"
-        >
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-extrabold text-orange-400 flex items-center gap-1.5">
-                <Flame className="w-4 h-4" /> دۆخی دەیڤد گۆگینز (کوردفیت) · تەمەن: {age} ساڵ
+      {/* Unified Goggins + Tactical 5-Tab Workspace Navigation */}
+      <nav
+        aria-label="بەشەکانی گۆگێنز و تاکتیکی"
+        className="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl bg-slate-950/90 border border-white/10"
+      >
+        {(
+          [
+            { id: 'overview', label: 'سەرەتا و AI هاندان', icon: HeartHandshake, badge: isVipEffective ? 'PRO ٣٠/ڕۆژ' : '٥ بێبەرامبەر' },
+            { id: 'camera', label: 'کامێرا و ١٠٠ شناو', icon: Camera, badge: '١٣ جووڵە' },
+            { id: 'tactical', label: 'نەخشە و تاکتیکی (١٠٧)', icon: Compass, badge: 'GPS' },
+            { id: 'transformation', label: 'گۆڕانکاری پێش/پاش', icon: Eye, badge: 'PRO' },
+            { id: 'catalog', label: '١٠٠ تایبەتمەندیی گۆگێنز', icon: Zap, badge: 'پێڕست' },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = hubTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setHubTab(tab.id)}
+              className={`px-3.5 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all whitespace-nowrap ${
+                active
+                  ? tab.id === 'tactical'
+                    ? 'bg-red-500 text-white shadow-lg shadow-red-500/25'
+                    : 'bg-gradient-to-r from-orange-500 to-amber-400 text-slate-950 shadow-lg shadow-orange-500/20'
+                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Icon className="w-4 h-4" aria-hidden="true" />
+              <span>{tab.label}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                  active
+                    ? 'bg-black/20 text-current'
+                    : tab.badge === 'PRO' && !isVipEffective
+                    ? 'bg-amber-400/20 text-amber-300'
+                    : 'bg-white/10 text-slate-300'
+                }`}
+              >
+                {tab.badge}
               </span>
-              <span className="font-mono-num font-bold text-amber-300">
-                پلە: {rankInfo.rankKu}
-              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* TAB 1: Overview, Age-Calibrated Briefing & Dedicated Motivation & Support AI */}
+      {hubTab === 'overview' && (
+        <div className="space-y-6">
+          <section className="grid lg:grid-cols-12 gap-6 items-stretch">
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="lg:col-span-8 rounded-3xl border border-orange-500/40 bg-gradient-to-br from-[#120B09] via-[#0B0F17] to-[#070A0F] p-6 sm:p-8 flex flex-col justify-between gap-5 shadow-2xl"
+            >
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-extrabold text-orange-400 flex items-center gap-2">
+                    <KurdFitLogoBadge size="xs" />
+                    <Flame className="w-4 h-4" /> گۆگێنز و تاکتیکی (کوردفیت) · تەمەن: {age} ساڵ
+                    {isVipEffective && <ProBadge compact />}
+                  </span>
+                  <span className="font-mono-num font-bold text-amber-300">
+                    پلە: {rankInfo.rankKu}
+                  </span>
+                </div>
+
+                <h1 className="text-2xl sm:text-4xl font-extrabold text-white leading-tight">
+                  بەخێربێیتەوە، <span className="text-orange-400">{displayName}</span> — ئامادەیت سنوور بشکێنیت؟
+                </h1>
+
+                <p className="text-sm text-slate-300 leading-relaxed">{calibration.briefingKu}</p>
+                <p className="text-xs text-amber-200/90 bg-amber-500/10 border border-amber-400/25 rounded-xl px-3.5 py-2.5">
+                  سەلامەتیی تەمەن ({calibration.bracketLabelKu}): {calibration.safetyNoteKu}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCameraExerciseId('pushups');
+                    setCameraModalOpen(true);
+                  }}
+                  className="px-5 py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 to-lime-400 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-cyan-400/20"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>دەستپێکردنی شناو بە کامێرا (١٠٠ شناو = +٧ ڕۆژ PRO)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setHubTab('tactical')}
+                  className="px-4 py-3.5 rounded-2xl bg-red-500/20 border border-red-400/50 text-red-200 font-extrabold text-xs sm:text-sm hover:bg-red-500/30 flex items-center gap-2"
+                >
+                  <Compass className="w-4 h-4 text-red-400" />
+                  <span>نەخشەی GPS و تاکتیکی (١٠٧)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currIdx = antiExcuseBanner ? ANTI_EXCUSES_KU.indexOf(antiExcuseBanner) : -1;
+                    const msg = ANTI_EXCUSES_KU[(currIdx + 1) % ANTI_EXCUSES_KU.length];
+                    setAntiExcuseBanner(msg);
+                  }}
+                  className="px-4 py-3.5 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-rose-200 font-extrabold text-xs hover:bg-rose-500/25 flex items-center gap-2"
+                >
+                  <ShieldAlert className="w-4 h-4 text-rose-400" />
+                  <span>دژی بیانوو</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setOnboardingOpen(true)}
+                  className="px-4 py-3.5 rounded-2xl bg-slate-900 border border-white/15 text-slate-200 font-bold text-xs hover:border-orange-400/50"
+                >
+                  تەمەن و ئاست
+                </button>
+              </div>
+
+              {antiExcuseBanner && (
+                <div className="rounded-2xl bg-rose-500/20 border border-rose-400 p-4 text-sm font-extrabold text-white flex items-center justify-between gap-3">
+                  <span>{antiExcuseBanner}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAntiExcuseBanner(null)}
+                    className="text-xs text-rose-200 underline shrink-0"
+                  >
+                    بەڵێ، ئێستا دەیکەم
+                  </button>
+                </div>
+              )}
+            </motion.div>
+
+            {/* Right KPI & Rank Card */}
+            <div className="lg:col-span-4 rounded-3xl border border-white/10 bg-slate-950/90 p-5 flex flex-col justify-between gap-4">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                    <Trophy className="w-4 h-4" /> پلەی دیسیپلین و پێشکەوتن
+                  </span>
+                  <span className="font-mono-num text-lime-300 font-bold">{rankInfo.progressPct}%</span>
+                </div>
+                <div className="text-base font-extrabold text-white">{rankInfo.rankKu}</div>
+                <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-orange-500 via-amber-400 to-lime-400 transition-all duration-500"
+                    style={{ width: `${rankInfo.progressPct}%` }}
+                  />
+                </div>
+                <div className="text-[11px] text-slate-400">پلەی داهاتوو: {rankInfo.nextRankKu}</div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 font-mono-num">
+                <div className="rounded-2xl bg-slate-900 border border-white/10 p-3">
+                  <div className="text-[11px] text-slate-400">زنجیرەی ڕۆژان</div>
+                  <div className="text-2xl font-extrabold text-orange-400">{streakDays} ڕۆژ</div>
+                </div>
+                <div className="rounded-2xl bg-slate-900 border border-white/10 p-3">
+                  <div className="text-[11px] text-slate-400">جووڵەی کامێرا</div>
+                  <div className="text-2xl font-extrabold text-lime-400">{totalReps}</div>
+                </div>
+                <div className="rounded-2xl bg-slate-900 border border-white/10 p-3">
+                  <div className="text-[11px] text-slate-400">کاتژمێر / خولەک</div>
+                  <div className="text-xl font-extrabold text-cyan-300">{totalMinutes} خولەک</div>
+                </div>
+                <div className="rounded-2xl bg-slate-900 border border-white/10 p-3">
+                  <div className="text-[11px] text-slate-400">تایبەتمەندیی کراوە</div>
+                  <div className="text-xl font-extrabold text-fuchsia-300">{completedFeatureIds.length} / ١٠٠</div>
+                </div>
+              </div>
             </div>
+          </section>
 
-            <h1 className="text-2xl sm:text-4xl font-extrabold text-white leading-tight">
-              بەخێربێیتەوە، <span className="text-orange-400">{displayName}</span> — ئامادەیت سنوور بشکێنیت؟
-            </h1>
+          {/* Dedicated Motivation & Support AI Card (5 free forever, 30/day for PRO) */}
+          <MotivationSupportAiCard
+            displayName={displayName}
+            age={age}
+            streakDays={streakDays}
+            userUid={userUid}
+            isProActive={isVipEffective}
+            trialUsed={trialUsed}
+            onStartFreeTrial={onStartFreeTrial}
+            onOpenProUpgrade={() => onNavigateTab('vip')}
+          />
+        </div>
+      )}
 
-            <p className="text-sm text-slate-300 leading-relaxed">{calibration.briefingKu}</p>
-            <p className="text-xs text-amber-200/90 bg-amber-500/10 border border-amber-400/25 rounded-xl px-3.5 py-2.5">
-              سەلامەتیی تەمەن ({calibration.bracketLabelKu}): {calibration.safetyNoteKu}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
+      {/* TAB 2: Camera Exercises & 100 Consecutive Pushups +7d PRO Challenge */}
+      {hubTab === 'camera' && (
+        <section className="space-y-5">
+          <div className="rounded-3xl border border-emerald-400/40 bg-gradient-to-r from-emerald-500/15 via-slate-950 to-cyan-500/15 p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-300">
+                <Award className="w-4 h-4" /> تەحەدای پاڵەوانان (خۆڕایی بۆ هەمووان)
+              </div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-white">
+                ١٠٠ شناوی بەردەوام بەبێ وەستان بە کامێرا = +٧ ڕۆژ PRO بێبەرامبەر!
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                ئەگەر لە دانیشتنێکدا بێ وەستان، بێ پشوو و تەنها بە دۆزینەوەی ڕاستەقینەی کامێرا ١٠٠ شناو لەسەریەک لێبدەیت، هەژمارەکەت خۆکارانە ٧ ڕۆژی تر ئەندامێتی PRO بە بێبەرامبەر وەردەگرێت!
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => {
                 setCameraExerciseId('pushups');
                 setCameraModalOpen(true);
               }}
-              className="px-5 py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 to-lime-400 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-cyan-400/20"
+              className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-extrabold text-sm flex items-center gap-2 shadow-lg shadow-emerald-500/20"
             >
-              <Camera className="w-4 h-4" />
-              <span>دەستپێکردنی ڕاهێنانی کامێرا (AI ژمێرەر)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const msg = ANTI_EXCUSES_KU[Math.floor(Math.random() * ANTI_EXCUSES_KU.length)];
-                setAntiExcuseBanner(msg);
-              }}
-              className="px-4 py-3.5 rounded-2xl bg-rose-500/20 border border-rose-400/50 text-rose-200 font-extrabold text-xs sm:text-sm hover:bg-rose-500/30 flex items-center gap-2"
-            >
-              <ShieldAlert className="w-4 h-4 text-rose-400" />
-              <span>دوگمەی دژی بیانوو (Emergency)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setOnboardingOpen(true)}
-              className="px-4 py-3.5 rounded-2xl bg-slate-900 border border-white/15 text-slate-200 font-bold text-xs hover:border-orange-400/50"
-            >
-              نوێکردنەوەی تەمەن و ئاست
+              <Camera className="w-5 h-5" /> دەستپێکردنی تەحەدای ١٠٠ شناو
             </button>
           </div>
 
-          {antiExcuseBanner && (
-            <div className="rounded-2xl bg-rose-500/20 border border-rose-400 p-4 text-sm font-extrabold text-white flex items-center justify-between gap-3">
-              <span>{antiExcuseBanner}</span>
-              <button
-                type="button"
-                onClick={() => setAntiExcuseBanner(null)}
-                className="text-xs text-rose-200 underline shrink-0"
-              >
-                بەڵێ، ئێستا دەیکەم
-              </button>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {CAMERA_EXERCISES.map((ex) => {
+              const isFreeEx = FREE_CAMERA_EXERCISE_IDS.has(ex.id);
+              const lockedEx = !isVipEffective && !isFreeEx;
+              return (
+                <button
+                  key={ex.id}
+                  type="button"
+                  onClick={() => {
+                    setCameraExerciseId(ex.id);
+                    setCameraModalOpen(true);
+                  }}
+                  className={`text-right rounded-2xl p-4 border transition-all space-y-2 ${
+                    lockedEx
+                      ? 'bg-slate-950/80 border-amber-400/30 hover:border-amber-400/60'
+                      : 'bg-slate-900/90 border-white/10 hover:border-cyan-400/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-cyan-300 flex items-center gap-1">
+                      <Dumbbell className="w-3.5 h-3.5" /> {ex.isHold ? 'تایمەری کامێرا' : 'ژماردنی کامێرا'}
+                    </span>
+                    {isFreeEx ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold">
+                        بێبەرامبەر
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 font-black flex items-center gap-1">
+                        {lockedEx && <Lock className="w-2.5 h-2.5" />} PRO
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-sm font-extrabold text-white">{ex.titleKu}</div>
+                  <p className="text-[11px] text-slate-400 line-clamp-2">{ex.formTipKu}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          {workouts.length > 0 && (
+            <div className="rounded-2xl border border-white/10 bg-slate-950/90 p-4 space-y-2.5">
+              <div className="text-xs font-extrabold text-white">دوایین ڕاهێنانە تۆمارکراوەکان ({workouts.length})</div>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+                {workouts.slice(0, 6).map((w, idx) => (
+                  <div key={w.id || idx} className="p-3 rounded-xl bg-slate-900 border border-white/10 space-y-1">
+                    <div className="flex items-center justify-between font-bold text-white">
+                      <span>{w.exerciseTitleKu}</span>
+                      <span className="font-mono-num text-lime-400">{w.reps}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 font-mono-num">
+                      {w.dateKey} · وردی {w.accuracyPct}%{w.unbrokenPushups ? ` · بەردەوام: ${w.unbrokenPushups}` : ''}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
-        </motion.div>
+        </section>
+      )}
 
-        {/* Right KPI & Rank Card */}
-        <div className="lg:col-span-4 rounded-3xl border border-white/10 bg-slate-950/90 p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-amber-300 flex items-center gap-1.5">
-                <Trophy className="w-4 h-4" /> پلەی دیسیپلین و پێشکەوتن
+      {/* TAB 3: Merged Tactical Studio (107 Features + Live GPS Map) */}
+      {hubTab === 'tactical' && (
+        <TacticalStudioView
+          userUid={userUid}
+          displayName={displayName}
+          profile={profile}
+          todayLog={todayLog}
+          gogginsState={gogginsState}
+          isProActive={isVipEffective}
+          embeddedInHub
+          trialUsed={trialUsed}
+          onStartFreeTrial={onStartFreeTrial}
+          onOpenProUpgrade={() => onNavigateTab('vip')}
+          onLogWorkout={onLogWorkout}
+          onNavigateTab={onNavigateTab}
+          onOpenGogginsCamera={() => {
+            setCameraExerciseId('pushups');
+            setCameraModalOpen(true);
+          }}
+        />
+      )}
+
+      {/* TAB 4: Private Before & After Transformation Comparison Slider & Measurements [PRO] */}
+      {hubTab === 'transformation' && (
+        !isVipEffective ? (
+          <section className="rounded-3xl border border-amber-400/40 bg-slate-950/90 p-6 sm:p-10 text-center space-y-4">
+            <div className="flex items-center justify-center gap-2">
+              <span className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
+                <Lock className="w-6 h-6" />
               </span>
-              <span className="font-mono-num text-lime-300 font-bold">{rankInfo.progressPct}%</span>
+              <ProBadge />
             </div>
-            <div className="text-base font-extrabold text-white">{rankInfo.rankKu}</div>
-            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-orange-500 via-amber-400 to-lime-400 transition-all duration-500"
-                style={{ width: `${rankInfo.progressPct}%` }}
-              />
+            <h2 className="text-xl font-extrabold text-white">
+              ستۆدیۆی گۆڕانکاری (پێش/پاش و داونلۆدی کارت) تایبەتە بە PRO
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto leading-relaxed">
+              وێنەی ڕۆژی یەکەمت بە تەواوی پارێزراوە. بۆ کردنەوەی سلایدەری بەراوردی پێش/پاش، تۆمارکردنی پێوانە سانتیمەترییەکان و داونلۆدی کارتی گۆڕانکاری، ٧ ڕۆژی بێبەرامبەر چالاک بکە یان ١٠٠ شناو لە کامێرادا تەواو بکە!
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {!trialUsed && (
+                <button
+                  type="button"
+                  onClick={onStartFreeTrial}
+                  className="px-5 py-2.5 rounded-xl bg-lime-400 text-slate-950 font-extrabold text-xs"
+                >
+                  چالاککردنی ٧ ڕۆژی بێبەرامبەر
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setCameraExerciseId('pushups');
+                  setCameraModalOpen(true);
+                }}
+                className="px-5 py-2.5 rounded-xl bg-cyan-400/20 border border-cyan-400/45 text-cyan-200 font-extrabold text-xs"
+              >
+                ١٠٠ شناو = +٧ ڕۆژ PRO
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('vip')}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 text-slate-950 font-extrabold text-xs"
+              >
+                کردنەوەی PRO / VIP
+              </button>
             </div>
-            <div className="text-[11px] text-slate-400">پلەی داهاتوو: {rankInfo.nextRankKu}</div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 font-mono-num">
-            <div className="rounded-2xl bg-slate-900 border border-white/10 p-3">
-              <div className="text-[11px] text-slate-400">زنجیرەی ڕۆژان</div>
-              <div className="text-2xl font-extrabold text-orange-400">{streakDays} ڕۆژ</div>
-            </div>
-            <div className="rounded-2xl bg-slate-900 border border-white/10 p-3">
-              <div className="text-[11px] text-slate-400">جووڵەی کامێرا</div>
-              <div className="text-2xl font-extrabold text-lime-400">{totalReps}</div>
-            </div>
-            <div className="rounded-2xl bg-slate-900 border border-white/10 p-3">
-              <div className="text-[11px] text-slate-400">کاتژمێر / خولەک</div>
-              <div className="text-xl font-extrabold text-cyan-300">{totalMinutes} خولەک</div>
-            </div>
-            <div className="rounded-2xl bg-slate-900 border border-white/10 p-3">
-              <div className="text-[11px] text-slate-400">تایبەتمەندیی کراوە</div>
-              <div className="text-xl font-extrabold text-fuchsia-300">{completedFeatureIds.length} / ١٠٠</div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Private Before & After Transformation Comparison Slider & Measurements (Features 81-86, 92, 93) */}
+          </section>
+        ) : (
       <section className="rounded-3xl border border-white/10 bg-slate-950/90 p-5 sm:p-7 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -828,8 +1183,11 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
           </div>
         </div>
       </section>
+        )
+      )}
 
-      {/* Complete 100 Features Browser (Categories A-E) */}
+      {/* TAB 5: Complete 100 Features Browser with Clear Free vs PRO Tiers */}
+      {hubTab === 'catalog' && (
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -886,6 +1244,8 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {filteredFeatures.map((feat) => {
             const done = completedFeatureIds.includes(feat.id);
+            const isFreeFeat = FREE_GOGGINS_TOOL_KEYS.has(feat.toolKey);
+            const lockedFeat = !isVipEffective && !isFreeFeat;
             return (
               <button
                 key={feat.id}
@@ -894,25 +1254,105 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
                 className={`text-right rounded-2xl p-4 border transition-all flex flex-col justify-between gap-2.5 hover:-translate-y-0.5 ${
                   done
                     ? 'bg-slate-900/95 border-lime-400/40'
+                    : lockedFeat
+                    ? 'bg-slate-950/85 border-amber-400/20 hover:border-amber-400/50'
                     : 'bg-slate-900/80 border-white/10 hover:border-orange-400/50'
                 }`}
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="font-mono-num font-extrabold text-orange-400">#{feat.id} · بەشی {feat.category}</span>
-                    {done && <CheckCircle2 className="w-4 h-4 text-lime-400 shrink-0" />}
+                    <div className="flex items-center gap-1.5">
+                      {isFreeFeat ? (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 font-bold text-[10px]">
+                          بێبەرامبەر
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-300 font-black text-[10px] inline-flex items-center gap-1">
+                          {lockedFeat && <Lock className="w-2.5 h-2.5" />} PRO
+                        </span>
+                      )}
+                      {done && <CheckCircle2 className="w-4 h-4 text-lime-400 shrink-0" />}
+                    </div>
                   </div>
                   <h3 className="text-sm font-extrabold text-white leading-snug">{feat.titleKu}</h3>
                   <p className="text-[11px] text-slate-400 leading-relaxed">{feat.descKu}</p>
                 </div>
-                <div className="text-[11px] font-bold text-cyan-300">
-                  {feat.category === 'A' ? 'کردنەوە بە کامێرا ←' : 'کردنەوەی ئامراز ←'}
+                <div className={`text-[11px] font-bold ${lockedFeat ? 'text-amber-300' : 'text-cyan-300'}`}>
+                  {lockedFeat
+                    ? 'کردنەوە بە PRO ←'
+                    : feat.category === 'A'
+                    ? 'کردنەوە بە کامێرا ←'
+                    : 'کردنەوەی ئامراز ←'}
                 </div>
               </button>
             );
           })}
         </div>
       </section>
+      )}
+
+      {/* PRO Upgrade Prompt Modal when non-PRO clicks a PRO catalog item */}
+      {proGateFeature && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setProGateFeature(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-3xl border border-amber-400/45 bg-[#080C14] p-6 space-y-4 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-center gap-2">
+              <span className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
+                <Lock className="w-6 h-6" />
+              </span>
+              <ProBadge />
+            </div>
+            <h3 className="text-lg font-extrabold text-white">
+              «{proGateFeature.titleKu}» تایبەتە بە ئەندامانی PRO
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {proGateFeature.descKu} — دەتوانیت تاقیکردنەوەی ٧ ڕۆژی بێبەرامبەر چالاک بکەیت، یان لە کامێرادا ١٠٠ شناوی بەردەوام لێبدەیت بۆ +٧ ڕۆژ PRO!
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              {!trialUsed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProGateFeature(null);
+                    void onStartFreeTrial();
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-lime-400 text-slate-950 font-extrabold text-xs"
+                >
+                  ٧ ڕۆژ بێبەرامبەر چالاک بکە
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setProGateFeature(null);
+                  setCameraExerciseId('pushups');
+                  setCameraModalOpen(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-cyan-400/20 border border-cyan-400/45 text-cyan-200 font-extrabold text-xs"
+              >
+                ١٠٠ شناو = +٧ ڕۆژ PRO
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProGateFeature(null);
+                  onNavigateTab('vip');
+                }}
+                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 text-slate-950 font-extrabold text-xs"
+              >
+                چوون بۆ PRO / VIP
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Interactive Feature Workbench Modal for Categories B, C, D, E */}
       {activeFeature && (
@@ -988,8 +1428,13 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const list = gogginsState?.cookieJarNotes || ['ڕۆژی یەکەم دەستم پێکرد و نەوەستام!'];
-                    setPulledCookie(list[Math.floor(Math.random() * list.length)]);
+                    const list = gogginsState?.cookieJarNotes || [];
+                    if (list.length === 0) {
+                      setPulledCookie('هێشتا هیچ سەرکەوتنێک لە کۆکی جاردا نییە — سەرەتا دەستکەوتێکی خۆت زیاد بکە.');
+                      return;
+                    }
+                    const currentIdx = pulledCookie ? list.indexOf(pulledCookie) : -1;
+                    setPulledCookie(list[(currentIdx + 1) % list.length]);
                   }}
                   className="px-4 py-2 rounded-xl bg-amber-400/20 border border-amber-400/50 text-amber-200 font-bold"
                 >
@@ -1010,10 +1455,13 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setCallousMission(CALLOUS_MISSIONS_KU[Math.floor(Math.random() * CALLOUS_MISSIONS_KU.length)])}
+                  onClick={() => {
+                    const nextIdx = (CALLOUS_MISSIONS_KU.indexOf(callousMission) + 1) % CALLOUS_MISSIONS_KU.length;
+                    setCallousMission(CALLOUS_MISSIONS_KU[nextIdx]);
+                  }}
                   className="px-4 py-2 rounded-xl bg-orange-400 text-slate-950 font-extrabold flex items-center gap-1.5"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" /> ئەرکی ناخۆشی نوێ دروست بکە
+                  <RefreshCw className="w-3.5 h-3.5" /> ئەرکی ناخۆشی نوێ پیشان بدە
                 </button>
               </div>
             )}
@@ -1296,7 +1744,7 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
               <div className="space-y-3 text-xs">
                 <div className="grid grid-cols-10 gap-1.5 font-mono-num">
                   {Array.from({ length: 30 }, (_, idx) => {
-                    const active = idx < Math.max(1, streakDays) || idx < workouts.length;
+                    const active = (streakDays > 0 && idx < streakDays) || idx < workouts.length;
                     return (
                       <div
                         key={idx}
@@ -1427,6 +1875,13 @@ export const GogginsModeView: React.FC<GogginsModeViewProps> = ({
         fitnessLevel={fitnessLevel}
         goal={goal}
         noHalfRepsDefault={gogginsState?.noHalfReps ?? true}
+        isProActive={isVipEffective}
+        pushupProBonusCount={profile?.pushupProBonusCount || 0}
+        onOpenProUpgrade={() => {
+          setCameraModalOpen(false);
+          onNavigateTab('vip');
+        }}
+        onClaim100PushupProReward={onClaim100PushupProReward}
         onClose={() => setCameraModalOpen(false)}
         onSaveSession={onLogWorkout}
       />

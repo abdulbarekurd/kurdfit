@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { DailyLog, MealEntry, NavTab, UserProfile } from '../types/zindoofit';
 import { useTr } from '../context/DialectContext';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 interface AnalyticsStudioViewProps {
   profile: UserProfile | null;
@@ -128,10 +129,13 @@ export const AnalyticsStudioView: React.FC<AnalyticsStudioViewProps> = ({
     <div className="space-y-6">
       {/* Executive Header */}
       <div className="luxury-card royal-shimmer rounded-3xl p-6 sm:p-8 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2 text-xs font-bold text-cyan-300">
-            <BarChart3 className="w-4 h-4" aria-hidden="true" />
-            {tr('سەنتەری شیکاری و ڕاپۆرتی شاهانەی پێشکەوتن', 'سەنتەرێ شیکاری و ڕاپۆرتا شاهانە یا پێشکەفتنێ')}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <KurdFitLogoBadge size="sm" />
+            <div className="flex items-center gap-2 text-xs font-bold text-cyan-300">
+              <BarChart3 className="w-4 h-4" aria-hidden="true" />
+              {tr('سەنتەری شیکاری و ڕاپۆرتی شاهانەی پێشکەوتن', 'سەنتەرێ شیکاری و ڕاپۆرتا شاهانە یا پێشکەفتنێ')}
+            </div>
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold luxury-gradient-text">
             {tr('شیکاریی ماکرۆ، کیتۆسیس و گۆڕانکاریی ڕاستەقینە', 'شیکارییا ماکرۆ، کیتۆسیس و گوهۆڕینا ڕاستەقینە')}

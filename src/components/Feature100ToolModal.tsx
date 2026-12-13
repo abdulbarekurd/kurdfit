@@ -34,12 +34,23 @@ import {
   UserProfile,
 } from '../types/zindoofit';
 import { useTr } from '../context/DialectContext';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
+import {
+  FREE_LIFETIME_AI_LIMIT,
+  PRO_DAILY_AI_LIMIT,
+  getActiveQuotaUserUid,
+  getLifetimeFreeAiUsed,
+  getUsedAiQuota,
+  subscribeAiQuotaUsage,
+  subscribeLifetimeFreeAiUsage,
+} from '../utils/aiQuota';
 
 interface Feature100ToolModalProps {
   feature: FeatureItem;
   profile: UserProfile | null;
   todayLog: DailyLog;
   ramadanMode: boolean;
+  isVipEffective?: boolean;
   posts: CommunityPost[];
   leaderboard: LeaderboardEntry[];
   onClose: () => void;
@@ -167,6 +178,7 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
   profile,
   todayLog,
   ramadanMode,
+  isVipEffective = false,
   posts,
   leaderboard,
   onClose,
@@ -180,6 +192,36 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
 }) => {
   const { dialect, tr } = useTr();
   const key = feature.toolKey;
+  const effectiveUid = profile?.uid || getActiveQuotaUserUid();
+  const activeFeatureQuotaKey = key === 'ai_lens' ? 'food_analyze' : 'ai_assistant';
+  const [dailyAiUsed, setDailyAiUsed] = useState<number>(() =>
+    getUsedAiQuota(effectiveUid, activeFeatureQuotaKey)
+  );
+  const [lifetimeFreeUsed, setLifetimeFreeUsed] = useState<number>(() =>
+    Math.max(profile?.freeAiChatsUsed || 0, getLifetimeFreeAiUsed(effectiveUid))
+  );
+
+  useEffect(() => {
+    setDailyAiUsed(getUsedAiQuota(effectiveUid, activeFeatureQuotaKey));
+    setLifetimeFreeUsed(Math.max(profile?.freeAiChatsUsed || 0, getLifetimeFreeAiUsed(effectiveUid)));
+    const unsubDaily = subscribeAiQuotaUsage((qKey, used) => {
+      if (qKey === activeFeatureQuotaKey) setDailyAiUsed(used);
+    });
+    const unsubLifetime = subscribeLifetimeFreeAiUsage((used) => {
+      setLifetimeFreeUsed((prev) => Math.max(prev, used));
+    });
+    return () => {
+      unsubDaily();
+      unsubLifetime();
+    };
+  }, [effectiveUid, activeFeatureQuotaKey, profile?.freeAiChatsUsed]);
+
+  const aiQuotaLocked = isVipEffective
+    ? dailyAiUsed >= PRO_DAILY_AI_LIMIT
+    : lifetimeFreeUsed >= FREE_LIFETIME_AI_LIMIT;
+  const aiRemaining = isVipEffective
+    ? Math.max(0, PRO_DAILY_AI_LIMIT - dailyAiUsed)
+    : Math.max(0, FREE_LIFETIME_AI_LIMIT - lifetimeFreeUsed);
 
   // Shared Feedback Banner
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -219,12 +261,12 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
   // Gym / Fasting / Biohacking Calculators & Timers
   const [liftWeight, setLiftWeight] = useState(80);
   const [liftReps, setLiftReps] = useState(6);
-  const [glucoseVal, setGlucoseVal] = useState(todayLog.glucoseMgDl || 88);
-  const [ketoneVal, setKetoneVal] = useState(todayLog.ketonesMmol || 1.4);
-  const [sleepHrs, setSleepHrs] = useState(todayLog.sleepHours || 7.5);
-  const [stressLevel, setStressLevel] = useState(3);
-  const [sorenessLevel, setSorenessLevel] = useState(3);
-  const [caffeineMg, setCaffeineMg] = useState(180);
+  const [glucoseVal, setGlucoseVal] = useState(todayLog.glucoseMgDl || 0);
+  const [ketoneVal, setKetoneVal] = useState(todayLog.ketonesMmol || 0);
+  const [sleepHrs, setSleepHrs] = useState(todayLog.sleepHours || 0);
+  const [stressLevel, setStressLevel] = useState(0);
+  const [sorenessLevel, setSorenessLevel] = useState(0);
+  const [caffeineMg, setCaffeineMg] = useState(0);
   const [fastingGoalHrs, setFastingGoalHrs] = useState(16);
   const [fastRunning, setFastRunning] = useState(false);
   const [fastSeconds, setFastSeconds] = useState(Math.round((todayLog.fastingHours || 0) * 3600));
@@ -244,19 +286,19 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
   const [repCount, setRepCount] = useState(0);
   const [setCount, setSetCount] = useState(1);
   const [pulseTaps, setPulseTaps] = useState<number[]>([]);
-  const [rainbowColors, setRainbowColors] = useState<string[]>(['سەوز', 'سوور']);
-  const [ketoFluChecks, setKetoFluChecks] = useState<string[]>(['سەرئێشە']);
+  const [rainbowColors, setRainbowColors] = useState<string[]>([]);
+  const [ketoFluChecks, setKetoFluChecks] = useState<string[]>([]);
   const [groceryChecks, setGroceryChecks] = useState<string[]>(() => {
     try {
       const raw = safeReadLocal('zindoofit_100_grocery');
-      return raw ? (JSON.parse(raw) as string[]) : ['گوێز و بادەم', 'هێلکەی خۆماڵی'];
+      return raw ? (JSON.parse(raw) as string[]) : [];
     } catch {
-      return ['گوێز و بادەم'];
+      return [];
     }
   });
-  const [supplementChecks, setSupplementChecks] = useState<string[]>(['ڤیتامین D3', 'مەگنیسیۆم']);
+  const [supplementChecks, setSupplementChecks] = useState<string[]>([]);
   const [checkedItems, setCheckedItems] = useState<string[]>([]);
-  const [muscleFocus, setMuscleFocus] = useState<string[]>(['سنگ', 'قۆڵ']);
+  const [muscleFocus, setMuscleFocus] = useState<string[]>([]);
   const [journalText, setJournalText] = useState(() => safeReadLocal(`zindoofit_100_note_${key}`));
   const [importPreview, setImportPreview] = useState<string | null>(null);
 
@@ -563,11 +605,34 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
     ? 'community'
     : null;
 
+  const renderAiQuotaBar = () => (
+    <div className="rounded-xl bg-slate-900/90 border border-white/10 px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
+      <span className="font-mono-num font-bold text-lime-300">
+        {isVipEffective
+          ? tr(`PRO: ${aiRemaining} / ${PRO_DAILY_AI_LIMIT} پرسیار بۆ ئەمڕۆ`, `PRO: ${aiRemaining} / ${PRO_DAILY_AI_LIMIT} پسیار بۆ ئەڤرۆ`)
+          : tr(`بێبەرامبەر (هەتاهەتایی): ${aiRemaining} / ${FREE_LIFETIME_AI_LIMIT}`, `بێ بەرامبەر (هەتا هەتایە): ${aiRemaining} / ${FREE_LIFETIME_AI_LIMIT}`)}
+      </span>
+      {aiQuotaLocked && !isVipEffective && (
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onNavigateTab('vip');
+          }}
+          className="px-2.5 py-1 rounded-lg bg-amber-300 text-slate-950 font-extrabold text-[11px]"
+        >
+          {tr('کڕینی PRO (٣٠/ڕۆژ)', 'کڕینا PRO (٣٠/ڕۆژ)')}
+        </button>
+      )}
+    </div>
+  );
+
   const renderToolBody = () => {
     // 1. Food Lens (Multimodal AI)
     if (key === 'ai_lens') {
       return (
         <div className="space-y-4">
+          {renderAiQuotaBar()}
           <input
             ref={lensInputRef}
             type="file"
@@ -578,9 +643,9 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={aiLoading || lensPreparing}
+              disabled={aiLoading || lensPreparing || aiQuotaLocked}
               onClick={() => lensInputRef.current?.click()}
-              className="px-4 py-2 rounded-xl bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5"
+              className="px-4 py-2 rounded-xl bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 disabled:opacity-45"
             >
               {lensPreparing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
               {lensPreview ? tr('گۆڕینی وێنە', 'گوهۆڕینا وێنەی') : tr('هەڵبژاردنی وێنەی خواردن', 'هەلبژارتنا وێنێ خوارنێ')}
@@ -606,13 +671,14 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
             <input
               type="text"
               value={aiPrompt}
+              disabled={aiQuotaLocked}
               onChange={(e) => setAiPrompt(e.target.value)}
               placeholder={tr('وەسفی ژەمەکە (یان بە تەنها وێنە)...', 'پەسنا دانی (یان بتنێ وێنە)...')}
               className="flex-1 rounded-xl bg-slate-900 border border-white/10 px-3 py-2.5 text-xs text-white"
             />
             <button
               type="button"
-              disabled={aiLoading || lensPreparing || (!lensBase64 && !aiPrompt.trim())}
+              disabled={aiLoading || lensPreparing || aiQuotaLocked || (!lensBase64 && !aiPrompt.trim())}
               onClick={() => void handleRunLens()}
               className="px-4 py-2.5 rounded-xl bg-lime-400 text-slate-950 font-extrabold text-xs disabled:opacity-50 flex items-center justify-center gap-1.5"
             >
@@ -645,15 +711,16 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
 
       return (
         <div className="space-y-3">
+          {renderAiQuotaBar()}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={aiLoading}
+              disabled={aiLoading || aiQuotaLocked}
               onClick={() => {
                 setAiPrompt(defaultQ);
                 void handleRunAiTool(defaultQ);
               }}
-              className="px-3 py-1.5 rounded-lg bg-cyan-400/15 border border-cyan-400/40 text-cyan-200 text-xs font-bold hover:bg-cyan-400/25"
+              className="px-3 py-1.5 rounded-lg bg-cyan-400/15 border border-cyan-400/40 text-cyan-200 text-xs font-bold hover:bg-cyan-400/25 disabled:opacity-45"
             >
               {tr('تاقیکردنەوەی نموونەی خێرا ✨', 'جەرباندنا نموونەیا بلەز ✨')}
             </button>
@@ -662,13 +729,14 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
             <input
               type="text"
               value={aiPrompt}
+              disabled={aiQuotaLocked}
               onChange={(e) => setAiPrompt(e.target.value)}
               placeholder={defaultQ}
               className="flex-1 rounded-xl bg-slate-900 border border-white/10 px-3 py-2.5 text-xs text-white"
             />
             <button
               type="button"
-              disabled={aiLoading}
+              disabled={aiLoading || aiQuotaLocked}
               onClick={() => void handleRunAiTool(aiPrompt.trim() || defaultQ)}
               className="px-4 py-2.5 rounded-xl bg-lime-400 text-slate-950 font-extrabold text-xs disabled:opacity-50 flex items-center justify-center gap-1.5"
             >
@@ -942,16 +1010,22 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-slate-400">{tr('شەکری خوێن (mg/dL)', 'شەکرا خوینێ (mg/dL)')}</label>
-              <input type="number" value={glucoseVal} onChange={(e) => setGlucoseVal(Number(e.target.value) || 70)} className="w-full mt-1 rounded-lg bg-slate-800 px-2 py-1.5 text-white font-mono-num" />
+              <input type="number" value={glucoseVal} onChange={(e) => setGlucoseVal(Math.max(0, Number(e.target.value) || 0))} className="w-full mt-1 rounded-lg bg-slate-800 px-2 py-1.5 text-white font-mono-num" />
             </div>
             <div>
               <label className="text-slate-400">{tr('کیتۆن (mmol/L)', 'کیتۆن (mmol/L)')}</label>
-              <input type="number" step="0.1" value={ketoneVal} onChange={(e) => setKetoneVal(Number(e.target.value) || 0.1)} className="w-full mt-1 rounded-lg bg-slate-800 px-2 py-1.5 text-white font-mono-num" />
+              <input type="number" step="0.1" value={ketoneVal} onChange={(e) => setKetoneVal(Math.max(0, Number(e.target.value) || 0))} className="w-full mt-1 rounded-lg bg-slate-800 px-2 py-1.5 text-white font-mono-num" />
             </div>
           </div>
           <div className="text-sm font-bold text-lime-300 font-mono-num">
-            GKI = {gkiScore} ·{' '}
-            {gkiScore <= 3 ? tr('کیتۆسزی قووڵ ✨', 'کیتۆسزا قووڵ ✨') : gkiScore <= 6 ? tr('کیتۆسزی باش ✓', 'کیتۆسزا باش ✓') : tr('سەرەتای کیتۆسز', 'دەستپێکا کیتۆسزێ')}
+            {glucoseVal <= 0 || ketoneVal <= 0
+              ? tr('سەرەتا ڕێژەی شەکر و کیتۆن بنووسە', 'بەراهیکێ ڕێژەیا شەکر و کیتۆنی بنڤیسە')
+              : (
+                <>
+                  GKI = {gkiScore} ·{' '}
+                  {gkiScore <= 3 ? tr('کیتۆسزی قووڵ ✨', 'کیتۆسزا قووڵ ✨') : gkiScore <= 6 ? tr('کیتۆسزی باش ✓', 'کیتۆسزا باش ✓') : tr('سەرەتای کیتۆسز', 'دەستپێکا کیتۆسزێ')}
+                </>
+              )}
           </div>
           {onUpdateLog && (
             <button
@@ -1154,8 +1228,14 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
             </div>
           </div>
           <div className="text-sm font-extrabold text-lime-300 font-mono-num">
-            {tr(`نمرەی ئامادەباشی: ${recoveryScore}/100`, `نمرەیا بەرهەڤبوونێ: ${recoveryScore}/100`)} ·{' '}
-            {recoveryScore >= 75 ? tr('ئامادەیت بۆ مەشقی قورس 💪', 'تۆ بەرهەڤی بۆ ڕاهێنانا قورس 💪') : tr('باشترە مەشقی سووک و پشوو بێت 🧘', 'باشترە ڕاهێنانا سڤک و بێهنڤەدان بیت 🧘')}
+            {sleepHrs <= 0
+              ? tr('کاتژمێری خەو تۆمار نەکراوە', 'دەمژمێرێن خەوێ نەهاتینە تۆمارکرن')
+              : (
+                <>
+                  {tr(`نمرەی ئامادەباشی: ${recoveryScore}/100`, `نمرەیا بەرهەڤبوونێ: ${recoveryScore}/100`)} ·{' '}
+                  {recoveryScore >= 75 ? tr('ئامادەیت بۆ مەشقی قورس 💪', 'تۆ بەرهەڤی بۆ ڕاهێنانا قورس 💪') : tr('باشترە مەشقی سووک و پشوو بێت 🧘', 'باشترە ڕاهێنانا سڤک و بێهنڤەدان بیت 🧘')}
+                </>
+              )}
           </div>
         </div>
       );
@@ -1564,12 +1644,15 @@ export const Feature100ToolModal: React.FC<Feature100ToolModalProps> = ({
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="max-w-xl w-full glass-panel rounded-2xl p-6 space-y-4 border border-lime-400/35 max-h-[90vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="text-xs text-lime-400 font-mono-num font-bold flex items-center gap-2">
-              <span>{tr(`تایبەتمەندی #${feature.id}`, `تایبەتمەندیا #${feature.id}`)}</span>
-              <span className="text-slate-400">· {tr(FEATURE_PARTS[feature.part].titleKu)}</span>
+          <div className="flex items-start gap-3">
+            <KurdFitLogoBadge size="xs" className="mt-0.5" />
+            <div>
+              <div className="text-xs text-lime-400 font-mono-num font-bold flex items-center gap-2">
+                <span>{tr(`تایبەتمەندی #${feature.id}`, `تایبەتمەندیا #${feature.id}`)}</span>
+                <span className="text-slate-400">· {tr(FEATURE_PARTS[feature.part].titleKu)}</span>
+              </div>
+              <h3 className="text-lg font-bold text-white mt-0.5">{tr(feature.titleKu)}</h3>
             </div>
-            <h3 className="text-lg font-bold text-white mt-0.5">{tr(feature.titleKu)}</h3>
           </div>
           <button
             type="button"

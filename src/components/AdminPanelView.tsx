@@ -42,6 +42,7 @@ import {
   VipPlanId,
 } from '../types/zindoofit';
 import { useTr } from '../context/DialectContext';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 interface AdminPanelViewProps {
   adminEmail: string;
@@ -502,17 +503,20 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({ adminEmail }) =>
   return (
     <div className="space-y-6">
       <div className="glass-panel rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4 border border-lime-400/30">
-        <div>
-          <h2 className="text-2xl font-bold text-white flex items-center gap-2">
-            <ShieldCheck className="w-6 h-6 text-lime-400" aria-hidden="true" />
-            {tr(`پانێڵی کۆنترۆڵی تەواوی خاوەن (${adminEmail})`, `پانێلێ کۆنترۆلا تەمام یا خودانی (${adminEmail})`)}
-          </h2>
+        <div className="flex items-start gap-3">
+          <KurdFitLogoBadge size="sm" className="mt-0.5" />
+          <div>
+            <h2 className="text-2xl font-bold text-white flex items-center gap-2">
+              <ShieldCheck className="w-6 h-6 text-lime-400" aria-hidden="true" />
+              {tr(`پانێڵی کۆنترۆڵی تەواوی خاوەن (${adminEmail})`, `پانێلێ کۆنترۆلا تەمام یا خودانی (${adminEmail})`)}
+            </h2>
           <p className="text-sm text-slate-400 mt-1">
             {tr(
               'پشکنینی پسوولەی وێنەیی FIB، چالاککردن و وەرگرتنەوەی پڕۆ لە هەر کاتێکدا، کۆنترۆڵی ئەندامان و پۆستەکان و ناردنی ئاگاداری.',
               'پشکنینا وەسلا وێنەیی یا FIB، چالاککرن و وەرگرتنا پرۆ ل هەر دەمەکی، کۆنترۆلا ئەندام و پۆستان و هنارتنا ئاگەهداریان.'
             )}
           </p>
+          </div>
         </div>
         <button
           type="button"

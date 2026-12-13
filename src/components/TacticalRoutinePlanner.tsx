@@ -59,10 +59,10 @@ export const TacticalRoutinePlanner: React.FC<TacticalRoutinePlannerProps> = ({
 
   // #66 Weight & Fat Log
   const [weightInput, setWeightInput] = useState(
-    todayLog.weightKg > 20 ? todayLog.weightKg : state.weightFatHistory[state.weightFatHistory.length - 1]?.weightKg || 79
+    todayLog.weightKg > 20 ? todayLog.weightKg : state.weightFatHistory[state.weightFatHistory.length - 1]?.weightKg || 0
   );
   const [fatInput, setFatInput] = useState(
-    state.weightFatHistory[state.weightFatHistory.length - 1]?.bodyFatPct || 17.2
+    state.weightFatHistory[state.weightFatHistory.length - 1]?.bodyFatPct || 0
   );
 
   // #72 Annual Warrior Wrapped Modal
@@ -92,10 +92,10 @@ export const TacticalRoutinePlanner: React.FC<TacticalRoutinePlannerProps> = ({
   const lostKmEquivalent = Number(((state.timeLeakMinutesToday / 60) * 10.5).toFixed(1));
   const lostPushupsEquivalent = Math.round(state.timeLeakMinutesToday * 4);
 
-  // #60 Sweat Hydration Calculation
-  const lastSweatMl = state.activeRoute?.sweatLossMl || 950;
-  const recommendedWaterMl = Math.round(2200 + lastSweatMl * 1.25);
-  const recommendedSodiumMg = Math.round(1500 + (state.activeRoute?.sodiumLossMg || 850));
+  // #60 Sweat Hydration Calculation (computed strictly from active recorded session)
+  const lastSweatMl = state.activeRoute?.sweatLossMl || 0;
+  const recommendedWaterMl = state.activeRoute ? Math.round(2200 + lastSweatMl * 1.25) : 0;
+  const recommendedSodiumMg = state.activeRoute ? Math.round(1500 + (state.activeRoute.sodiumLossMg || 0)) : 0;
 
   // #62 Last 14 days for No-Zero calendar
   const last14Days = Array.from({ length: 14 }, (_, idx) => {
@@ -105,7 +105,7 @@ export const TacticalRoutinePlanner: React.FC<TacticalRoutinePlannerProps> = ({
     return {
       key,
       label: key.slice(5),
-      status: state.noZeroDaysMap[key] || (idx < 12 ? 'done' : 'pending'),
+      status: state.noZeroDaysMap[key] || 'pending',
     };
   });
 
@@ -190,31 +190,37 @@ export const TacticalRoutinePlanner: React.FC<TacticalRoutinePlannerProps> = ({
               </button>
             </div>
             <div className="space-y-1.5 max-h-56 overflow-y-auto">
-              {state.scheduleBlocks.map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() =>
-                    onPatchState((p) => ({
-                      ...p,
-                      scheduleBlocks: p.scheduleBlocks.map((x) =>
-                        x.id === b.id ? { ...x, done: !x.done } : x
-                      ),
-                    }))
-                  }
-                  className={`w-full p-2.5 rounded-xl border flex items-center justify-between text-right ${
-                    b.done
-                      ? 'bg-lime-400/10 border-lime-400/35 text-lime-200'
-                      : 'bg-black/40 border-white/10 text-slate-200'
-                  }`}
-                >
-                  <div>
-                    <span className="font-mono-num text-amber-300 ml-2">{b.timeRange}</span>
-                    <span className={b.done ? 'line-through opacity-80' : 'font-bold'}>{b.taskKu}</span>
-                  </div>
-                  <CheckCircle2 className={`w-4 h-4 ${b.done ? 'text-lime-400' : 'text-slate-600'}`} />
-                </button>
-              ))}
+              {state.scheduleBlocks.length === 0 ? (
+                <div className="p-4 rounded-xl bg-black/40 border border-dashed border-white/10 text-center text-slate-400">
+                  هێشتا هیچ بلۆکێکی کات تۆمار نەکراوە — یەکەم بلۆک زیاد بکە.
+                </div>
+              ) : (
+                state.scheduleBlocks.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() =>
+                      onPatchState((p) => ({
+                        ...p,
+                        scheduleBlocks: p.scheduleBlocks.map((x) =>
+                          x.id === b.id ? { ...x, done: !x.done } : x
+                        ),
+                      }))
+                    }
+                    className={`w-full p-2.5 rounded-xl border flex items-center justify-between text-right ${
+                      b.done
+                        ? 'bg-lime-400/10 border-lime-400/35 text-lime-200'
+                        : 'bg-black/40 border-white/10 text-slate-200'
+                    }`}
+                  >
+                    <div>
+                      <span className="font-mono-num text-amber-300 ml-2">{b.timeRange}</span>
+                      <span className={b.done ? 'line-through opacity-80' : 'font-bold'}>{b.taskKu}</span>
+                    </div>
+                    <CheckCircle2 className={`w-4 h-4 ${b.done ? 'text-lime-400' : 'text-slate-600'}`} />
+                  </button>
+                ))
+              )}
             </div>
           </div>
 
@@ -466,7 +472,7 @@ export const TacticalRoutinePlanner: React.FC<TacticalRoutinePlannerProps> = ({
               <div className="p-2.5 rounded-xl bg-black/40 border border-white/5">
                 <div className="text-slate-400">بەراوردی ٦ مانگە (#٦٩)</div>
                 <div className="font-bold text-lime-300 font-mono-num mt-0.5">
-                  +{(totalArchiveKm + 42).toFixed(0)} کم گەشە
+                  {totalArchiveKm > 0 ? `${totalArchiveKm.toFixed(1)} کم تۆمارکراو` : '٠.٠ کم تۆمارکراو'}
                 </div>
               </div>
             </div>
@@ -520,13 +526,19 @@ export const TacticalRoutinePlanner: React.FC<TacticalRoutinePlannerProps> = ({
               </div>
             </div>
             <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-2">
-              {state.weightFatHistory.map((w, idx) => (
-                <div key={idx} className="p-2.5 rounded-xl bg-black/40 border border-white/5 font-mono-num">
-                  <div className="text-[10px] text-slate-400">{w.dateKey}</div>
-                  <div className="text-sm font-extrabold text-white mt-0.5">{w.weightKg} کگم</div>
-                  <div className="text-xs text-cyan-300">{w.bodyFatPct}% چەوری</div>
+              {state.weightFatHistory.length === 0 ? (
+                <div className="sm:col-span-3 lg:col-span-6 p-4 rounded-xl bg-black/40 border border-dashed border-white/10 text-center text-slate-400">
+                  هێشتا هیچ تۆمارێکی کێش و چەوری زیاد نەکراوە.
                 </div>
-              ))}
+              ) : (
+                state.weightFatHistory.map((w, idx) => (
+                  <div key={idx} className="p-2.5 rounded-xl bg-black/40 border border-white/5 font-mono-num">
+                    <div className="text-[10px] text-slate-400">{w.dateKey}</div>
+                    <div className="text-sm font-extrabold text-white mt-0.5">{w.weightKg} کگم</div>
+                    <div className="text-xs text-cyan-300">{w.bodyFatPct}% چەوری</div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -541,13 +553,13 @@ export const TacticalRoutinePlanner: React.FC<TacticalRoutinePlannerProps> = ({
               <div className="p-3 rounded-xl bg-black/50 border border-white/10">
                 <div className="text-slate-400">خەوی تۆمارکراوی ئەمڕۆ</div>
                 <div className="text-lg font-extrabold text-purple-300 font-mono-num mt-0.5">
-                  {todayLog.sleepHours || 7} کاتژمێر
+                  {todayLog.sleepHours > 0 ? `${todayLog.sleepHours} کاتژمێر` : 'تۆمار نەکراوە'}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-black/50 border border-white/10">
                 <div className="text-slate-400">پێویستیی ئاو بەپێی ئارەقە</div>
                 <div className="text-lg font-extrabold text-sky-300 font-mono-num mt-0.5">
-                  {recommendedWaterMl} مل · {recommendedSodiumMg} ملگم Na
+                  {state.activeRoute ? `${recommendedWaterMl} مل · ${recommendedSodiumMg} ملگم Na` : 'تۆمار نەکراوە'}
                 </div>
               </div>
             </div>

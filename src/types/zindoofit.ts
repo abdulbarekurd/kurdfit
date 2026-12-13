@@ -69,7 +69,22 @@ export interface UserProfile {
   customTheme?: LuxuryTheme;
   trialStartedAt?: unknown;
   trialRevoked?: boolean;
+  pushupProExpiresAtMs?: number;
+  pushupProLastClaimAtMs?: number;
+  pushupProBonusCount?: number;
+  lastPushupRewardWorkoutId?: string;
   createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AiDailyQuotaDoc {
+  userId: string;
+  dateKey: string;
+  ai_assistant?: number;
+  food_analyze?: number;
+  motivation_help?: number;
+  drill_sergeant?: number;
+  workout_ai?: number;
   updatedAt?: unknown;
 }
 
@@ -281,6 +296,7 @@ export interface GogginsWorkoutSession {
   accuracyPct: number;
   strictMode: boolean;
   cameraUsed: boolean;
+  unbrokenPushups?: number;
   distanceKm?: number;
   notesKu?: string;
   dateKey: string;

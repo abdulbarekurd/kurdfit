@@ -1,10 +1,9 @@
 import {
-  HazardKind,
-  RouteWeatherSnapshot,
   TacticalActivityMode,
   TacticalRoutePoint,
   TacticalRunSession,
 } from '../types/tactical';
+import { APP_MEDIA } from '../assets/media';
 import { MILITARY_RANKS_KU } from '../data/tactical107Features';
 
 export function getTodayKey(): string {
@@ -63,7 +62,7 @@ export function detectBreakingPoint(
 }
 
 export function computePacingConsistency(points: TacticalRoutePoint[]): number {
-  if (points.length < 2) return 100;
+  if (points.length < 2) return 0;
   const avg = points.reduce((s, p) => s + p.paceMinKm, 0) / points.length;
   const variance =
     points.reduce((s, p) => s + Math.pow(p.paceMinKm - avg, 2), 0) / points.length;
@@ -189,213 +188,6 @@ export function computeElevationLossM(points: TacticalRoutePoint[]): number {
   return Math.round(loss);
 }
 
-export function generateTacticalRoute(params: {
-  titleKu?: string;
-  activityMode: TacticalActivityMode;
-  distanceKm: number;
-  vestWeightKg?: number;
-  weather?: Partial<RouteWeatherSnapshot>;
-  customConstraintKu?: string;
-  isMidnightRun?: boolean;
-  is4AmClub?: boolean;
-}): TacticalRunSession {
-  const mode = params.activityMode;
-  const dist = Math.max(0.8, Math.min(80, Number(params.distanceKm) || 6));
-  const vestKg = Math.max(0, Number(params.vestWeightKg) || 0);
-  const isHillFocus = (params.customConstraintKu || '').includes('هەوراز') || dist >= 8;
-  const numPts = mode === 'monotony_400m' ? 32 : 36;
-
-  const weather: RouteWeatherSnapshot = {
-    tempC: params.weather?.tempC ?? (params.isMidnightRun ? 11 : 27),
-    humidityPct: params.weather?.humidityPct ?? 46,
-    windKmh: params.weather?.windKmh ?? 19,
-    windRelationKu:
-      params.weather?.windRelationKu ?? 'ڕووبەڕووی با (Headwind)',
-    conditionKu: params.weather?.conditionKu ?? 'ئاسایی',
-    isBadWeatherMultiplier:
-      params.weather?.isBadWeatherMultiplier ??
-      (params.weather?.conditionKu !== undefined &&
-        params.weather.conditionKu !== 'ئاسایی'),
-  };
-
-  // Base coordinates centered around Erbil Citadel / Sami Abdulrahman / Safin ridge
-  const baseLat = 36.1911;
-  const baseLon = 44.0091;
-
-  const basePace =
-    mode === 'cycle'
-      ? 2.25
-      : mode === 'swim'
-      ? 14.5
-      : mode === 'ruck'
-      ? 6.9 + vestKg * 0.08
-      : mode === 'monotony_400m'
-      ? 4.75
-      : 5.15 + vestKg * 0.05;
-
-  const points: TacticalRoutePoint[] = [];
-  let currentElev = 428;
-  let totalAscent = 0;
-  let elapsedSec = 0;
-  const stepDistKm = dist / numPts;
-
-  for (let i = 0; i < numPts; i++) {
-    const t = i / (numPts - 1);
-    const angle = t * Math.PI * (mode === 'monotony_400m' ? 4 : 2.15);
-    const radiusX = mode === 'monotony_400m' ? 28 : 34 * (0.65 + 0.35 * Math.sin(t * Math.PI * 1.4));
-    const radiusY = mode === 'monotony_400m' ? 18 : 31 * (0.68 + 0.32 * Math.cos(t * Math.PI * 1.7));
-
-    const xPct = Math.max(10, Math.min(90, 50 + Math.cos(angle) * radiusX + (i > 18 ? 3 : -2)));
-    const yPct = Math.max(12, Math.min(88, 50 + Math.sin(angle) * radiusY));
-
-    const climbWave =
-      mode === 'treadmill'
-        ? Math.sin(t * Math.PI * 3) * 4.5 + 3.2
-        : mode === 'swim'
-        ? 0
-        : (isHillFocus ? 14 : 7.5) * Math.sin(t * Math.PI * 3.1) +
-          (t > 0.45 && t < 0.72 ? (isHillFocus ? 15 : 8) : -3);
-
-    const prevElev = currentElev;
-    currentElev = Math.max(385, Math.round(prevElev + climbWave));
-    const deltaElev = currentElev - prevElev;
-    if (deltaElev > 0) totalAscent += deltaElev;
-
-    const segMeters = Math.max(60, stepDistKm * 1000);
-    const gradientPct = Number(((deltaElev / segMeters) * 100).toFixed(1));
-
-    const fatigueFactor = t > 0.62 ? (t - 0.62) * 1.45 : 0;
-    const hillDrag = gradientPct > 2 ? gradientPct * 0.14 : gradientPct < -2 ? gradientPct * 0.06 : 0;
-    const paceMinKm = Number(
-      Math.max(1.8, basePace + hillDrag + fatigueFactor + Math.sin(i * 0.9) * 0.15).toFixed(2)
-    );
-
-    const heartRate = Math.min(
-      194,
-      Math.max(
-        118,
-        Math.round(
-          136 +
-            t * 28 +
-            Math.max(0, gradientPct) * 2.1 +
-            (t > 0.65 && t < 0.84 ? 14 : 0) +
-            vestKg * 0.45
-        )
-      )
-    );
-
-    const cadenceSpm =
-      mode === 'cycle'
-        ? Math.round(86 + Math.sin(i) * 5)
-        : mode === 'swim'
-        ? Math.round(34 + Math.sin(i) * 3)
-        : Math.round(172 - fatigueFactor * 6 + (gradientPct > 3 ? 4 : 0));
-
-    const strideCm =
-      mode === 'cycle'
-        ? 0
-        : mode === 'swim'
-        ? 145
-        : Math.max(76, Math.round(118 - Math.max(0, gradientPct) * 2.2 - fatigueFactor * 4));
-
-    const groundContactMs =
-      mode === 'cycle' || mode === 'swim'
-        ? 0
-        : Math.round(228 + fatigueFactor * 22 + Math.max(0, gradientPct) * 2);
-
-    const lrBalancePct = Number((50 + Math.sin(i * 0.7) * (0.4 + fatigueFactor * 0.8)).toFixed(1));
-
-    const stepSec = Math.round(stepDistKm * paceMinKm * 60);
-    elapsedSec += stepSec;
-
-    let hazard: HazardKind | undefined;
-    if (i === 9) hazard = 'traffic';
-    if (i === 17 && gradientPct > 2.5) hazard = 'rough_terrain';
-    if (i === 26) hazard = 'dark';
-
-    points.push({
-      idx: i,
-      xPct: Number(xPct.toFixed(1)),
-      yPct: Number(yPct.toFixed(1)),
-      lat: Number((baseLat + (yPct - 50) * 0.00055).toFixed(5)),
-      lon: Number((baseLon + (xPct - 50) * 0.00068).toFixed(5)),
-      elevationM: currentElev,
-      gradientPct,
-      heartRate,
-      paceMinKm,
-      cadenceSpm,
-      strideCm,
-      groundContactMs,
-      lrBalancePct,
-      timestampSec: elapsedSec,
-      hazard,
-    });
-  }
-
-  const annotated = detectBreakingPoint(points, 192);
-  // Guarantee at least one visible tactical breaking point on routes >= 4 km
-  const hasBreaking = annotated.some((p) => p.isBreakingPoint);
-  if (!hasBreaking && annotated.length > 22) {
-    annotated[22] = {
-      ...annotated[22],
-      heartRate: Math.max(176, annotated[22].heartRate),
-      isBreakingPoint: true,
-    };
-  }
-
-  const avgHr = Math.round(annotated.reduce((s, p) => s + p.heartRate, 0) / annotated.length);
-  const maxHr = Math.max(...annotated.map((p) => p.heartRate));
-  const avgPaceMinKm = Number(
-    (annotated.reduce((s, p) => s + p.paceMinKm, 0) / annotated.length).toFixed(2)
-  );
-  const vamMetersPerHour =
-    elapsedSec > 0 ? Math.round((totalAscent / elapsedSec) * 3600) : 0;
-
-  const { sweatLossMl, sodiumLossMg } = estimateSweatAndSodium({
-    durationSec: elapsedSec,
-    tempC: weather.tempC,
-    humidityPct: weather.humidityPct,
-    vestWeightKg: vestKg,
-  });
-
-  const modeTitleMap: Record<TacticalActivityMode, string> = {
-    run: 'ڕاکردنی تاکتیکیی شەقام و گرد',
-    ruck: 'ڕاکردن بە کۆڵەپشتی قورس (Ruck)',
-    cycle: 'پایسکلسواریی خۆڕاگری',
-    swim: 'مەلەوانیی ئاوی سارد',
-    treadmill: 'ترادمیلی لێژیی توند',
-    monotony_400m: 'خولگەی ٤٠٠ مەتری — بەرگەگرتنی بێزاری',
-  };
-
-  return {
-    id: `run_${Date.now()}`,
-    titleKu:
-      params.titleKu ||
-      (params.customConstraintKu
-        ? `${modeTitleMap[mode]} · ${params.customConstraintKu}`
-        : `${modeTitleMap[mode]} (${dist} کم)`),
-    activityMode: mode,
-    distanceKm: Number(dist.toFixed(2)),
-    durationSec: elapsedSec,
-    avgPaceMinKm,
-    avgHr,
-    maxHr,
-    totalAscentM: Math.round(totalAscent),
-    vamMetersPerHour,
-    pacingConsistencyScore: computePacingConsistency(annotated),
-    sweatLossMl,
-    sodiumLossMg,
-    breakingPointsCount: annotated.filter((p) => p.isBreakingPoint).length,
-    dontStopCount: annotated.filter((p) => p.isDontStopMarker).length,
-    vestWeightKg: vestKg,
-    weather,
-    points: annotated,
-    completedAtMs: Date.now(),
-    isMidnightRun: Boolean(params.isMidnightRun),
-    is4AmClub: Boolean(params.is4AmClub),
-  };
-}
-
 export function generateGpxXml(session: TacticalRunSession): string {
   const startMs = session.completedAtMs - session.durationSec * 1000;
   const trkpts = session.points
@@ -467,10 +259,10 @@ export function downloadTextFile(filename: string, content: string | Blob, mime 
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export function exportWarriorShareCardCanvas(
+export async function exportWarriorShareCardCanvas(
   session: TacticalRunSession,
   warriorName: string
-): boolean {
+): Promise<boolean> {
   const canvas = document.createElement('canvas');
   canvas.width = 960;
   canvas.height = 540;
@@ -502,6 +294,32 @@ export function exportWarriorShareCardCanvas(
   ctx.lineWidth = 2;
   ctx.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
 
+  // Crisp White Contrast Badge with KurdFit Logo at top-left
+  try {
+    const logoImg = await new Promise<HTMLImageElement | null>((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = APP_MEDIA.kurdfitLogo;
+    });
+    if (logoImg) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(54, 30, 74, 74, 14);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.9)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.clip();
+      ctx.drawImage(logoImg, 60, 36, 62, 62);
+      ctx.restore();
+    }
+  } catch {
+    // ignore logo load error
+  }
+
   // Draw miniature tactical route on left side
   const mapX = 54;
   const mapY = 120;
@@ -513,49 +331,79 @@ export function exportWarriorShareCardCanvas(
   ctx.strokeRect(mapX, mapY, mapW, mapH);
 
   if (session.points.length > 1) {
+    const lats = session.points.map((p) => p.lat);
+    const lons = session.points.map((p) => p.lon);
+    const minLat = Math.min(...lats);
+    const maxLat = Math.max(...lats);
+    const minLon = Math.min(...lons);
+    const maxLon = Math.max(...lons);
+    const latSpan = Math.max(0.0002, maxLat - minLat);
+    const lonSpan = Math.max(0.0002, maxLon - minLon);
+    const pad = 22;
+    const toXY = (pt: TacticalRoutePoint) => ({
+      x: mapX + pad + ((pt.lon - minLon) / lonSpan) * (mapW - pad * 2),
+      y: mapY + pad + (1 - (pt.lat - minLat) / latSpan) * (mapH - pad * 2),
+    });
+
     for (let i = 1; i < session.points.length; i++) {
-      const a = session.points[i - 1];
-      const b = session.points[i];
+      const a = toXY(session.points[i - 1]);
+      const b = toXY(session.points[i]);
       ctx.beginPath();
-      ctx.moveTo(mapX + (a.xPct / 100) * mapW, mapY + (a.yPct / 100) * mapH);
-      ctx.lineTo(mapX + (b.xPct / 100) * mapW, mapY + (b.yPct / 100) * mapH);
-      ctx.strokeStyle = b.gradientPct > 2.5 ? '#EF4444' : b.gradientPct < -2 ? '#38BDF8' : '#A3E635';
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle =
+        session.points[i].gradientPct > 2.5
+          ? '#EF4444'
+          : session.points[i].gradientPct < -2
+          ? '#38BDF8'
+          : '#A3E635';
       ctx.lineWidth = 4;
       ctx.stroke();
 
-      if (b.isDontStopMarker) {
+      if (session.points[i].isDontStopMarker) {
         ctx.fillStyle = '#EF4444';
         ctx.beginPath();
-        ctx.arc(mapX + (b.xPct / 100) * mapW, mapY + (b.yPct / 100) * mapH, 6, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, 6, 0, Math.PI * 2);
         ctx.fill();
       }
     }
+  } else {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#64748B';
+    ctx.font = '15px Vazirmatn, sans-serif';
+    ctx.fillText('هیچ جوڵەیەکی GPS تۆمار نەکراوە', mapX + mapW / 2, mapY + mapH / 2);
   }
 
   // Header & Warrior Info (Right aligned for RTL feel)
   ctx.textAlign = 'right';
   ctx.fillStyle = '#EF4444';
   ctx.font = 'bold 20px Vazirmatn, sans-serif';
-  ctx.fillText('کوردفیت · کارتی جەنگاوەری تاکتیکی', 905, 68);
+  ctx.fillText('کوردفیت · کارتی جەنگاوەری تاکتیکی', 905, 62);
 
   ctx.fillStyle = '#F8FAFC';
-  ctx.font = 'bold 30px Vazirmatn, sans-serif';
-  ctx.fillText(warriorName, 905, 112);
+  ctx.font = 'bold 28px Vazirmatn, sans-serif';
+  ctx.fillText(warriorName, 905, 102);
 
   ctx.fillStyle = '#94A3B8';
-  ctx.font = '18px Vazirmatn, sans-serif';
-  ctx.fillText(session.titleKu, 905, 146);
+  ctx.font = '16px Vazirmatn, sans-serif';
+  const locText = session.locationNameKu ? ` · شوێن: ${session.locationNameKu}` : '';
+  ctx.fillText(`${session.titleKu}${locText}`, 905, 134);
+
+  const hrValue =
+    session.avgHr === 0 && session.maxHr === 0
+      ? 'نەپێوراوە (بێ سێنسەر)'
+      : `${session.avgHr} BPM (بەرزترین ${session.maxHr})`;
 
   const metrics = [
     { label: 'دووری بڕدراو', value: `${session.distanceKm.toFixed(2)} کم`, color: '#A3E635' },
-    { label: 'تێکڕای لێدانی دڵ', value: `${session.avgHr} BPM (بەرزترین ${session.maxHr})`, color: '#EF4444' },
+    { label: 'تێکڕای لێدانی دڵ', value: hrValue, color: '#EF4444' },
     { label: 'کۆی هەوراز و VAM', value: `+${session.totalAscentM} م · ${session.vamMetersPerHour} م/ک`, color: '#F59E0B' },
     { label: 'کەشوهەوا و ئارەقە', value: `${session.weather.conditionKu} ${session.weather.tempC}°C · ${session.sweatLossMl} مل`, color: '#38BDF8' },
     { label: 'خاڵی بردنەوەی دەروونی', value: `${session.breakingPointsCount} خاڵ · ناوەستم: ${session.dontStopCount}`, color: '#F8FAFC' },
   ];
 
   metrics.forEach((m, idx) => {
-    const y = 205 + idx * 58;
+    const y = 195 + idx * 60;
     ctx.fillStyle = '#94A3B8';
     ctx.font = '15px Vazirmatn, sans-serif';
     ctx.fillText(m.label, 905, y);

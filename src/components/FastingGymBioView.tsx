@@ -13,6 +13,7 @@ import { DailyLog, Dialect, UserProfile } from '../types/zindoofit';
 import { useTr } from '../context/DialectContext';
 import { AnimatedImage } from './AnimatedImage';
 import { APP_MEDIA } from '../assets/media';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
 
 interface FastingGymBioViewProps {
   dialect: Dialect;
@@ -22,13 +23,13 @@ interface FastingGymBioViewProps {
   onPrintReport?: () => void;
 }
 
-const MUSCLE_GROUPS = [
-  { id: 'chest', label: 'سنگ', sets: 12, status: 'تەواو مەشقی پێکراوە' },
-  { id: 'back', label: 'پشت', sets: 14, status: 'بەرزترین گەرمی' },
-  { id: 'legs', label: 'قاچ و سمت', sets: 10, status: 'ئامادەیە بۆ سکوات' },
-  { id: 'shoulders', label: 'شان', sets: 8, status: 'مامناوەند' },
-  { id: 'arms', label: 'باسک و سێسەر', sets: 9, status: 'گەشەکردنی باش' },
-  { id: 'core', label: 'ورگ و ناوەڕاست', sets: 6, status: 'پێویستی بە ٣ سێتە' },
+const MUSCLE_CATALOG = [
+  { id: 'chest', label: 'سنگ', keywords: ['سنگ', 'bench', 'chest', 'شناو', 'pushup', 'fly'] },
+  { id: 'back', label: 'پشت', keywords: ['پشت', 'back', 'row', 'pullup', 'pulldown', 'deadlift'] },
+  { id: 'legs', label: 'قاچ و سمت', keywords: ['قاچ', 'سمت', 'ڕان', 'squat', 'leg', 'سكوات', 'lunge'] },
+  { id: 'shoulders', label: 'شان', keywords: ['شان', 'shoulder', 'press', 'lateral'] },
+  { id: 'arms', label: 'باسک و سێسەر', keywords: ['باسک', 'سێسەر', 'قۆڵ', 'curl', 'tricep', 'bicep'] },
+  { id: 'core', label: 'ورگ و ناوەڕاست', keywords: ['ورگ', 'سک', 'ناوەڕاست', 'plank', 'crunch', 'abs'] },
 ];
 
 export const FastingGymBioView: React.FC<FastingGymBioViewProps> = ({
@@ -108,8 +109,35 @@ export const FastingGymBioView: React.FC<FastingGymBioViewProps> = ({
   const zone2Min = Math.round(maxHr * 0.6);
   const zone2Max = Math.round(maxHr * 0.7);
 
-  // Selected Muscle Heat Map
-  const [selectedMuscle, setSelectedMuscle] = useState(MUSCLE_GROUPS[0]);
+  const muscleGroups = useMemo(() => {
+    let savedSets: Array<{ exercise?: string }> = [];
+    try {
+      const uid = profile?.uid || todayLog.userId || '';
+      const raw = uid ? localStorage.getItem(`zindoofit_sets_${uid}`) : '';
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) savedSets = parsed;
+      }
+    } catch {
+      savedSets = [];
+    }
+    return MUSCLE_CATALOG.map((m) => {
+      const count = savedSets.filter((s) => {
+        const name = (s.exercise || '').toLowerCase();
+        return m.keywords.some((kw) => name.includes(kw));
+      }).length;
+      const status =
+        count >= 8
+          ? 'تەواو مەشقی پێکراوە'
+          : count > 0
+          ? `${count} سێتی تۆمارکراو`
+          : 'هێشتا تۆمار نەکراوە';
+      return { id: m.id, label: m.label, sets: count, status };
+    });
+  }, [profile?.uid, todayLog.userId]);
+
+  const [selectedMuscleId, setSelectedMuscleId] = useState<string>(MUSCLE_CATALOG[0].id);
+  const selectedMuscle = muscleGroups.find((m) => m.id === selectedMuscleId) || muscleGroups[0];
 
   const waterGoal = profile?.dailyWaterGoalMl || 2800;
   const waterPct = Math.min(100, Math.round(((todayLog.waterMl || 0) / waterGoal) * 100));
@@ -119,11 +147,14 @@ export const FastingGymBioView: React.FC<FastingGymBioViewProps> = ({
       <div className="grid lg:grid-cols-3 gap-6 items-stretch">
         <div className="lg:col-span-2 glass-panel rounded-2xl p-6 flex flex-col justify-between gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-2xl font-bold text-white">{tr('ڕۆژووی زیرەک، جیم و بایۆهاکینگ', 'ڕۆژییا زیرەک، جیم و بایۆهاکینگ')}</h2>
-              <p className="text-sm text-slate-400 mt-1">
-                {tr('تایمەری ڕۆژووی پچڕپچڕ، پێوەری GKI، نەخشەی گەرمی ماسولکە، ئاو، خەو و ڕیکەڤەری.', 'تایمەرا ڕۆژییا پچڕپچڕ، پیڤەرێ GKI، نەخشەیێ گەرما ماسولکان، ئاڤ، خەو و ڕیکەڤەری.')}
-              </p>
+            <div className="flex items-start gap-3">
+              <KurdFitLogoBadge size="xs" className="mt-0.5" />
+              <div>
+                <h2 className="text-2xl font-bold text-white">{tr('ڕۆژووی زیرەک، جیم و بایۆهاکینگ', 'ڕۆژییا زیرەک، جیم و بایۆهاکینگ')}</h2>
+                <p className="text-sm text-slate-400 mt-1">
+                  {tr('تایمەری ڕۆژووی پچڕپچڕ، پێوەری GKI، نەخشەی گەرمی ماسولکە، ئاو، خەو و ڕیکەڤەری.', 'تایمەرا ڕۆژییا پچڕپچڕ، پیڤەرێ GKI، نەخشەیێ گەرما ماسولکان، ئاڤ، خەو و ڕیکەڤەری.')}
+                </p>
+              </div>
             </div>
             <button
               type="button"
@@ -354,11 +385,11 @@ export const FastingGymBioView: React.FC<FastingGymBioViewProps> = ({
         <div className="glass-panel rounded-2xl p-5 space-y-4">
           <h3 className="text-base font-bold text-white">{tr('نەخشەی گەرمی ماسولکەکان', 'نەخشەیێ گەرما ماسولکان')}</h3>
           <div className="grid grid-cols-2 gap-2">
-            {MUSCLE_GROUPS.map((m) => (
+            {muscleGroups.map((m) => (
               <button
                 key={m.id}
                 type="button"
-                onClick={() => setSelectedMuscle(m)}
+                onClick={() => setSelectedMuscleId(m.id)}
                 className={`p-2.5 rounded-xl text-right border transition-colors ${
                   selectedMuscle.id === m.id
                     ? 'bg-orange-500/20 border-orange-400/60 text-white'
@@ -412,7 +443,9 @@ export const FastingGymBioView: React.FC<FastingGymBioViewProps> = ({
           </div>
           <div className="rounded-xl bg-slate-900/90 p-3 text-xs text-slate-200">
             {tr('ئاستی GKI:', 'ئاستێ GKI:')} <strong className="font-mono-num text-lime-400">{gki}</strong> —{' '}
-            {gki <= 3
+            {glucose === 0 || ketones === 0
+              ? tr('تۆمار نەکراوە', 'نەهاتیە تۆمارکرن')
+              : gki <= 3
               ? tr('کیتۆسزی قووڵ و نایاب', 'کیتۆسیسا کوور و نایاب')
               : gki <= 6
               ? tr('کیتۆسزی مامناوەند', 'کیتۆسیسا ناڤنجی')

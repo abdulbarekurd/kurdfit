@@ -3,9 +3,11 @@ import {
   Award,
   BatteryCharging,
   Compass,
+  Crown,
   EyeOff,
   Flame,
   ListChecks,
+  Lock,
   Map,
   Search,
   Shield,
@@ -33,6 +35,14 @@ import { TacticalResilienceLab } from './TacticalResilienceLab';
 import { TacticalMindWarfare } from './TacticalMindWarfare';
 import { TacticalRoutinePlanner } from './TacticalRoutinePlanner';
 import { TacticalCommunityTech } from './TacticalCommunityTech';
+import { KurdFitLogoBadge } from './KurdFitLogoBadge';
+import { ProBadge } from './ProfileAndMemberModal';
+
+const PRO_TACTICAL_SECTIONS = new Set<TacticalSectionId>([
+  'resilience',
+  'mind_warfare',
+  'routine_planner',
+]);
 
 interface TacticalStudioViewProps {
   userUid: string;
@@ -40,6 +50,11 @@ interface TacticalStudioViewProps {
   profile: UserProfile | null;
   todayLog: DailyLog;
   gogginsState: GogginsProfileState | null;
+  isProActive?: boolean;
+  embeddedInHub?: boolean;
+  onStartFreeTrial?: () => Promise<void>;
+  trialUsed?: boolean;
+  onOpenProUpgrade?: () => void;
   onLogWorkout: (payload: {
     exerciseId: string;
     exerciseTitleKu: string;
@@ -61,6 +76,11 @@ export const TacticalStudioView: React.FC<TacticalStudioViewProps> = ({
   profile,
   todayLog,
   gogginsState,
+  isProActive = true,
+  embeddedInHub = false,
+  onStartFreeTrial,
+  trialUsed = false,
+  onOpenProUpgrade,
   onLogWorkout,
   onNavigateTab,
   onOpenGogginsCamera,
@@ -136,7 +156,13 @@ export const TacticalStudioView: React.FC<TacticalStudioViewProps> = ({
       strictMode: true,
       cameraUsed: false,
       distanceKm: session.distanceKm,
-      notesKu: `دڵ: ${session.avgHr}/${session.maxHr} · هەوراز: +${session.totalAscentM}م`,
+      notesKu: [
+        session.locationNameKu ? `شوێن: ${session.locationNameKu}` : '',
+        session.avgHr > 0 ? `دڵ: ${session.avgHr}/${session.maxHr}` : '',
+        `هەوراز: +${session.totalAscentM}م`,
+      ]
+        .filter(Boolean)
+        .join(' · '),
     });
   };
 
@@ -164,15 +190,19 @@ export const TacticalStudioView: React.FC<TacticalStudioViewProps> = ({
       {/* Calm Dark Tactical Minimalism Header */}
       <section className="tactical-panel rounded-3xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="text-xs font-bold text-red-400 flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5" /> ستۆدیۆی تاکتیکیی کوردفیت · ١٠٧ تایبەتمەندیی ڕێکخراو
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <KurdFitLogoBadge size="sm" />
+              <div className="text-xs font-bold text-red-400 flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5" /> ستۆدیۆی تاکتیکیی کوردفیت · ١٠٧ تایبەتمەندیی ڕێکخراو
+              </div>
+              {isProActive && <ProBadge compact />}
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
               ژووری کۆنترۆڵی خۆڕاگری و مێشکی پۆڵایین
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
-              {displayName} — هەموو ئامرازەکان بە شێوەی بەشی ئارام و بێ قەرەباڵغی دابەش کراون؛ تەنها لەسەر ئەو بەشە سەرنج بدە کە ئێستا پێویستت پێیەتی.
+              {displayName} — نەخشەی GPS و ڕاهێنەری AI بێبەرامبەرن؛ بەشەکانی 4x4x48، هەفتەی دۆزەخی و پلاندانەری قووڵ بە PRO دەکرێنەوە (٧ ڕۆژ بێبەرامبەر).
             </p>
           </div>
 
@@ -210,13 +240,15 @@ export const TacticalStudioView: React.FC<TacticalStudioViewProps> = ({
             >
               <EyeOff className="w-3.5 h-3.5" /> گورگی تەنها (#٤٦)
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('goggins')}
-              className="px-3 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-slate-200 font-bold hover:border-white/25"
-            >
-              دۆخی گۆگینز
-            </button>
+            {!embeddedInHub && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('goggins')}
+                className="px-3 py-2.5 rounded-xl bg-slate-900 border border-white/10 text-slate-200 font-bold hover:border-white/25"
+              >
+                دۆخی گۆگینز
+              </button>
+            )}
           </div>
         </div>
 
@@ -256,6 +288,7 @@ export const TacticalStudioView: React.FC<TacticalStudioViewProps> = ({
       <nav aria-label="بەشەکانی ستۆدیۆی تاکتیکی" className="grid sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
         {TACTICAL_SECTIONS.map((sec) => {
           const active = activeSection === sec.id;
+          const isProSec = PRO_TACTICAL_SECTIONS.has(sec.id);
           return (
             <button
               key={sec.id}
@@ -271,7 +304,21 @@ export const TacticalStudioView: React.FC<TacticalStudioViewProps> = ({
                 <span className={`text-xs font-extrabold ${active ? 'text-lime-300' : 'text-white'}`}>
                   {sec.titleKu}
                 </span>
-                <span className="text-[10px] font-mono-num text-slate-400">{sec.rangeLabelKu}</span>
+                {isProSec ? (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-black flex items-center gap-1 ${
+                      isProActive
+                        ? 'bg-amber-400/20 text-amber-300 border border-amber-400/40'
+                        : 'bg-rose-500/20 text-rose-200 border border-rose-400/40'
+                    }`}
+                  >
+                    {!isProActive && <Lock className="w-2.5 h-2.5" />} PRO
+                  </span>
+                ) : (
+                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-400/35">
+                    بێبەرامبەر
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-slate-400 mt-1 line-clamp-1">{sec.subtitleKu}</p>
             </button>
@@ -290,39 +337,79 @@ export const TacticalStudioView: React.FC<TacticalStudioViewProps> = ({
           />
         )}
 
-        {activeSection === 'resilience' && (
-          <TacticalResilienceLab
-            state={state}
-            onPatchState={handlePatchState}
-            onOpenCameraWorkout={() => {
-              if (onOpenGogginsCamera) {
-                onOpenGogginsCamera();
-              } else {
-                onNavigateTab('goggins');
-              }
-            }}
-            onLogSimpleWorkout={handleLogSimpleWorkout}
-          />
-        )}
+        {PRO_TACTICAL_SECTIONS.has(activeSection) && !isProActive ? (
+          <div className="tactical-panel rounded-3xl p-6 sm:p-8 border border-amber-400/40 text-center space-y-4">
+            <div className="flex items-center justify-center gap-2">
+              <span className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
+                <Lock className="w-6 h-6" />
+              </span>
+              <ProBadge />
+            </div>
+            <h2 className="text-xl font-extrabold text-white">
+              ئەم بەشە تایبەتە بە ئەندامانی PRO
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto leading-relaxed">
+              تەحەدای 4x4x48، هەفتەی دۆزەخی، دۆخی ڕەهبەنی، ئاوێنەی لێپرسینەوە و پلاندانەری ١٥ خولەکی لە پاکێجی PROـدا کراوەن. دەتوانیت ٧ ڕۆژی بێبەرامبەر چالاک بکەیت یان لە کامێرادا ١٠٠ شناوی بەردەوام لێبدەیت بۆ وەرگرتنی +٧ ڕۆژ PRO!
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {!trialUsed && onStartFreeTrial && (
+                <button
+                  type="button"
+                  onClick={() => void onStartFreeTrial()}
+                  className="px-5 py-2.5 rounded-xl bg-lime-400 text-slate-950 font-extrabold text-xs hover:brightness-105"
+                >
+                  چالاککردنی ٧ ڕۆژی بێبەرامبەر
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => (onOpenProUpgrade ? onOpenProUpgrade() : onNavigateTab('vip'))}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5"
+              >
+                <Crown className="w-4 h-4" /> کردنەوەی ئەندامێتی PRO / VIP
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {activeSection === 'resilience' && (
+              <TacticalResilienceLab
+                state={state}
+                onPatchState={handlePatchState}
+                onOpenCameraWorkout={() => {
+                  if (onOpenGogginsCamera) {
+                    onOpenGogginsCamera();
+                  } else {
+                    onNavigateTab('goggins');
+                  }
+                }}
+                onLogSimpleWorkout={handleLogSimpleWorkout}
+              />
+            )}
 
-        {activeSection === 'mind_warfare' && (
-          <TacticalMindWarfare
-            profileAge={gogginsState?.age || profile?.age || 26}
-            state={state}
-            onPatchState={handlePatchState}
-          />
-        )}
+            {activeSection === 'mind_warfare' && (
+              <TacticalMindWarfare
+                profileAge={gogginsState?.age || profile?.age || 26}
+                state={state}
+                onPatchState={handlePatchState}
+              />
+            )}
 
-        {activeSection === 'routine_planner' && (
-          <TacticalRoutinePlanner
-            todayLog={todayLog}
-            state={state}
-            onPatchState={handlePatchState}
-          />
+            {activeSection === 'routine_planner' && (
+              <TacticalRoutinePlanner
+                todayLog={todayLog}
+                state={state}
+                onPatchState={handlePatchState}
+              />
+            )}
+          </>
         )}
 
         {activeSection === 'community_tech' && (
           <TacticalCommunityTech
+            userUid={userUid}
+            isProActive={isProActive}
+            onOpenProUpgrade={onOpenProUpgrade}
             todayLog={todayLog}
             state={state}
             onPatchState={handlePatchState}
@@ -336,9 +423,12 @@ export const TacticalStudioView: React.FC<TacticalStudioViewProps> = ({
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
           <div className="max-w-4xl w-full max-h-[85vh] tactical-panel rounded-3xl p-5 flex flex-col gap-4 border border-white/15">
             <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-extrabold text-white">پێڕستی تەواوی ١٠٧ تایبەتمەندیی تاکتیکی</h2>
-                <p className="text-xs text-slate-400">کلیک لە هەر تایبەتمەندییەک بکە بۆ چوونی ڕاستەوخۆ بۆ بەشەکەی</p>
+              <div className="flex items-center gap-3">
+                <KurdFitLogoBadge size="xs" />
+                <div>
+                  <h2 className="text-lg font-extrabold text-white">پێڕستی تەواوی ١٠٧ تایبەتمەندیی تاکتیکی</h2>
+                  <p className="text-xs text-slate-400">کلیک لە هەر تایبەتمەندییەک بکە بۆ چوونی ڕاستەوخۆ بۆ بەشەکەی</p>
+                </div>
               </div>
               <button
                 type="button"

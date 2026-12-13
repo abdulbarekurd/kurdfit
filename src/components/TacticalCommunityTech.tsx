@@ -25,9 +25,22 @@ import { DailyLog } from '../types/zindoofit';
 import { TacticalStoreState } from '../types/tactical';
 import { GRIT_STORIES_KU, MILITARY_RANKS_KU } from '../data/tactical107Features';
 import { askDrillSergeantKurdish } from '../services/geminiService';
+import {
+  FREE_LIFETIME_AI_LIMIT,
+  PRO_DAILY_AI_LIMIT,
+  getActiveQuotaUserUid,
+  getLifetimeFreeAiUsed,
+  getUsedAiQuota,
+  subscribeAiQuotaUsage,
+  subscribeLifetimeFreeAiUsage,
+} from '../utils/aiQuota';
 import { formatDurationKu, getRankForScore, playTacticalCue } from '../utils/tacticalTelemetry';
+import { ProBadge } from './ProfileAndMemberModal';
 
 interface TacticalCommunityTechProps {
+  userUid?: string;
+  isProActive?: boolean;
+  onOpenProUpgrade?: () => void;
   todayLog: DailyLog;
   state: TacticalStoreState;
   onPatchState: (updater: (prev: TacticalStoreState) => TacticalStoreState) => void;
@@ -36,13 +49,10 @@ interface TacticalCommunityTechProps {
 
 type TechSubTab = 'ai_community' | 'watch_health' | 'special_offline';
 
-const EFFORT_BOARD_KU = [
-  { nameKu: 'بارزان هەولێری', effortPct: 98, breakingPts: 6, badgeKu: 'مێشکی پۆڵایین' },
-  { nameKu: 'شیلان سلێمانی', effortPct: 95, breakingPts: 5, badgeKu: 'سەرۆکی بەلەم' },
-  { nameKu: 'کاروان دهۆکی', effortPct: 91, breakingPts: 4, badgeKu: 'تێپەڕێنەری ٤٠٪' },
-];
-
 export const TacticalCommunityTech: React.FC<TacticalCommunityTechProps> = ({
+  userUid,
+  isProActive = false,
+  onOpenProUpgrade,
   todayLog,
   state,
   onPatchState,
@@ -52,17 +62,47 @@ export const TacticalCommunityTech: React.FC<TacticalCommunityTechProps> = ({
   const [noticeKu, setNoticeKu] = useState('');
 
   // #80 AI Drill Sergeant
+  const effectiveUid = userUid || getActiveQuotaUserUid();
+  const [drillUsedCount, setDrillUsedCount] = useState<number>(() =>
+    getUsedAiQuota(effectiveUid, 'drill_sergeant')
+  );
+  const [lifetimeFreeUsed, setLifetimeFreeUsed] = useState<number>(() =>
+    getLifetimeFreeAiUsed(effectiveUid)
+  );
   const [sergeantPrompt, setSergeantPrompt] = useState('ئامارەکانم بخوێنەوە و بڵێ ئەمڕۆ چۆن خۆم بگەیەنمە دوا سنوور؟');
   const [sergeantReply, setSergeantReply] = useState('');
   const [sergeantLoading, setSergeantLoading] = useState(false);
 
+  useEffect(() => {
+    setDrillUsedCount(getUsedAiQuota(effectiveUid, 'drill_sergeant'));
+    setLifetimeFreeUsed(getLifetimeFreeAiUsed(effectiveUid));
+    const unsubDaily = subscribeAiQuotaUsage((key, used) => {
+      if (key === 'drill_sergeant') {
+        setDrillUsedCount(used);
+      }
+    });
+    const unsubLifetime = subscribeLifetimeFreeAiUsage((used) => {
+      setLifetimeFreeUsed(used);
+    });
+    return () => {
+      unsubDaily();
+      unsubLifetime();
+    };
+  }, [effectiveUid]);
+
+  const drillRemaining = Math.max(0, PRO_DAILY_AI_LIMIT - drillUsedCount);
+  const freeRemaining = Math.max(0, FREE_LIFETIME_AI_LIMIT - lifetimeFreeUsed);
+  const drillLimitReached = isProActive
+    ? drillUsedCount >= PRO_DAILY_AI_LIMIT
+    : lifetimeFreeUsed >= FREE_LIFETIME_AI_LIMIT;
+
   // #81 Breath Audio Analyzer
-  const [breathLevel, setBreathLevel] = useState<number>(38);
+  const [breathLevel, setBreathLevel] = useState<number | null>(null);
   const [micAnalyzing, setMicAnalyzing] = useState(false);
 
   // #94 HRR
-  const [peakHr, setPeakHr] = useState(178);
-  const [after1MinHr, setAfter1MinHr] = useState(139);
+  const [peakHr, setPeakHr] = useState(0);
+  const [after1MinHr, setAfter1MinHr] = useState(0);
 
   // #96 Tabata/HIIT Timer
   const [hiitActive, setHiitActive] = useState(false);
@@ -75,9 +115,9 @@ export const TacticalCommunityTech: React.FC<TacticalCommunityTechProps> = ({
   const [boxActive, setBoxActive] = useState(false);
 
   // #93 Monthly Fitness Benchmark
-  const [bench5kMin, setBench5kMin] = useState('23:40');
-  const [benchPushups, setBenchPushups] = useState(52);
-  const [benchPullups, setBenchPullups] = useState(14);
+  const [bench5kMin, setBench5kMin] = useState('');
+  const [benchPushups, setBenchPushups] = useState(0);
+  const [benchPullups, setBenchPullups] = useState(0);
 
   // #98 Add Shoe
   const [newShoeName, setNewShoeName] = useState('');
@@ -115,13 +155,14 @@ export const TacticalCommunityTech: React.FC<TacticalCommunityTechProps> = ({
   }, [boxActive]);
 
   const handleAskDrillSergeant = async () => {
+    if (drillLimitReached || sergeantLoading) return;
     setSergeantLoading(true);
     try {
       const totalKm = state.runArchive.reduce((s, r) => s + r.distanceKm, 0);
-      const avgHr = state.activeRoute?.avgHr || 152;
-      const maxHr = state.activeRoute?.maxHr || 181;
-      const durMin = Math.round((state.activeRoute?.durationSec || 2400) / 60);
-      const bp = state.activeRoute?.breakingPointsCount || 1;
+      const avgHr = state.activeRoute?.avgHr || 0;
+      const maxHr = state.activeRoute?.maxHr || 0;
+      const durMin = Math.round((state.activeRoute?.durationSec || 0) / 60);
+      const bp = state.activeRoute?.breakingPointsCount || 0;
 
       const res = await askDrillSergeantKurdish({
         prompt: sergeantPrompt,
@@ -134,11 +175,13 @@ export const TacticalCommunityTech: React.FC<TacticalCommunityTechProps> = ({
           unbrokenStreak: state.unbrokenStreakDays,
           breakingPoints: bp,
           complaintsCount: state.complaintsCount,
-          sleepHours: todayLog.sleepHours || 7,
+          sleepHours: todayLog.sleepHours || 0,
           excuseCount: state.excuseBlockCount,
         },
       });
       setSergeantReply(res.text);
+      setDrillUsedCount(getUsedAiQuota(effectiveUid, 'drill_sergeant'));
+      setLifetimeFreeUsed(getLifetimeFreeAiUsed(effectiveUid));
     } finally {
       setSergeantLoading(false);
     }
@@ -157,28 +200,51 @@ export const TacticalCommunityTech: React.FC<TacticalCommunityTechProps> = ({
   };
 
   const handleAnalyzeBreathing = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setBreathLevel(null);
+      setNoticeKu('مایکرۆفۆن لەم ئامێرەدا بەردەست نییە بۆ پێوانی ڕاستەقینەی هەناسە.');
+      return;
+    }
     setMicAnalyzing(true);
     try {
-      if (navigator.mediaDevices?.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        window.setTimeout(() => {
-          stream.getTracks().forEach((t) => t.stop());
-          const measured = Math.round(45 + Math.random() * 42);
-          setBreathLevel(measured);
-          setMicAnalyzing(false);
-          setNoticeKu(`پشکنینی مایکرۆفۆن تەواو بوو: ماندووبوونی هەناسە ${measured}٪`);
-        }, 1400);
-        return;
-      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+      const samples: number[] = [];
+
+      const samplerId = window.setInterval(() => {
+        analyser.getByteTimeDomainData(dataArray);
+        let sumSq = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          const norm = (dataArray[i] - 128) / 128;
+          sumSq += norm * norm;
+        }
+        samples.push(Math.sqrt(sumSq / dataArray.length));
+      }, 100);
+
+      window.setTimeout(() => {
+        window.clearInterval(samplerId);
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx.close().catch(() => {});
+        const avgRms =
+          samples.length > 0 ? samples.reduce((s, v) => s + v, 0) / samples.length : 0;
+        const measured = Math.min(100, Math.max(0, Math.round(avgRms * 320)));
+        setBreathLevel(measured);
+        setMicAnalyzing(false);
+        setNoticeKu(`پێوانی مایکرۆفۆن تەواو بوو: ئاستی دەنگی هەناسە ${measured}٪`);
+      }, 1400);
     } catch {
-      // fallback simulation below
-    }
-    window.setTimeout(() => {
-      const measured = Math.round(52 + Math.random() * 32);
-      setBreathLevel(measured);
       setMicAnalyzing(false);
-      setNoticeKu(`تاقیکردنەوەی دەنگی هەناسە: ئاستی فشار ${measured}٪`);
-    }, 900);
+      setBreathLevel(null);
+      setNoticeKu('مۆڵەتی مایکرۆفۆن نەدرا — تکایە مۆڵەت بدە بۆ پێوانی ڕاستەقینە.');
+    }
   };
 
   const totalKmAll = state.runArchive.reduce((s, r) => s + r.distanceKm, 0);
@@ -220,11 +286,22 @@ export const TacticalCommunityTech: React.FC<TacticalCommunityTechProps> = ({
         <div className="grid lg:grid-cols-12 gap-4 text-xs">
           {/* #80 AI Drill Sergeant powered by 5-key Gemini Rotation */}
           <div className="lg:col-span-7 tactical-panel rounded-2xl p-4 space-y-3 border border-red-500/30">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold text-red-400 flex items-center gap-1.5">
                 <Bot className="w-4 h-4" /> ڕاهێنەری سەربازیی Gemini AI (#٨٠)
+                {isProActive && <ProBadge compact />}
               </h3>
-              <span className="text-[11px] text-slate-400">داتای ڕاستەقینەت دەخوێنێتەوە</span>
+              <span
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono-num font-bold ${
+                  drillLimitReached
+                    ? 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                    : 'bg-black/50 border-white/10 text-lime-300'
+                }`}
+              >
+                {isProActive
+                  ? `ماوە بۆ ئەمڕۆ (PRO): ${drillRemaining} / ${PRO_DAILY_AI_LIMIT}`
+                  : `بێبەرامبەر (هەتاهەتایی): ${freeRemaining} / ${FREE_LIFETIME_AI_LIMIT}`}
+              </span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {[
@@ -235,32 +312,57 @@ export const TacticalCommunityTech: React.FC<TacticalCommunityTechProps> = ({
                 <button
                   key={q}
                   type="button"
+                  disabled={drillLimitReached || sergeantLoading}
                   onClick={() => setSergeantPrompt(q)}
-                  className="px-2.5 py-1 rounded-lg bg-black/50 border border-white/10 text-slate-300 hover:text-white"
+                  className="px-2.5 py-1 rounded-lg bg-black/50 border border-white/10 text-slate-300 hover:text-white disabled:opacity-45"
                 >
                   {q}
                 </button>
               ))}
             </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={sergeantPrompt}
-                onChange={(e) => setSergeantPrompt(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void handleAskDrillSergeant();
-                }}
-                className="flex-1 rounded-xl bg-slate-950 border border-white/10 px-3 py-2 text-white"
-              />
-              <button
-                type="button"
-                disabled={sergeantLoading}
-                onClick={handleAskDrillSergeant}
-                className="px-4 py-2 rounded-xl tactical-btn-danger font-extrabold flex items-center gap-1.5 disabled:opacity-50"
-              >
-                <Send className="w-3.5 h-3.5" /> {sergeantLoading ? 'شیکردنەوە...' : 'فەرمان وەرگرە'}
-              </button>
-            </div>
+            {drillLimitReached ? (
+              <div className="rounded-xl bg-rose-500/15 border border-rose-400/40 px-3.5 py-2.5 text-rose-200 font-bold flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-rose-300 shrink-0" />
+                  <span>
+                    {isProActive
+                      ? `سنووری ڕۆژانەی ${PRO_DAILY_AI_LIMIT} پرسیاری PRO بۆ ڕاهێنەری سەربازی تەواو بوو. سبەینێ نوێ دەبێتەوە.`
+                      : `هەموو ${FREE_LIFETIME_AI_LIMIT} پرسیارە بێبەرامبەرەکەت بۆ هەتاهەتایە بەکارهێناوە. بۆ ${PRO_DAILY_AI_LIMIT} پرسیار لە ڕۆژێکدا PRO بکڕە.`}
+                  </span>
+                </div>
+                {!isProActive && onOpenProUpgrade && (
+                  <button
+                    type="button"
+                    onClick={onOpenProUpgrade}
+                    className="px-3 py-1.5 rounded-lg bg-amber-300 text-slate-950 font-extrabold text-[11px]"
+                  >
+                    کڕینی PRO (٣٠/ڕۆژ)
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={sergeantPrompt}
+                  onChange={(e) => setSergeantPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handleAskDrillSergeant();
+                  }}
+                  enterKeyHint="send"
+                  disabled={sergeantLoading || drillLimitReached}
+                  className="flex-1 rounded-xl bg-slate-950 border border-white/10 px-3 py-2 text-white"
+                />
+                <button
+                  type="button"
+                  disabled={sergeantLoading || drillLimitReached}
+                  onClick={handleAskDrillSergeant}
+                  className="px-4 py-2 rounded-xl tactical-btn-danger font-extrabold flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" /> {sergeantLoading ? 'شیکردنەوە...' : 'فەرمان وەرگرە'}
+                </button>
+              </div>
+            )}
             {sergeantReply && (
               <div className="p-3.5 rounded-xl bg-black/60 border border-red-500/30 text-slate-100 leading-relaxed whitespace-pre-wrap">
                 {sergeantReply}
@@ -360,30 +462,33 @@ export const TacticalCommunityTech: React.FC<TacticalCommunityTechProps> = ({
 
                 <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-1.5">
                   <div className="font-bold text-red-400">خولی دەرکردنی ١٠٪ (#٧٤)</div>
-                  <p className="text-slate-300">ئاستی ئێستات: سەرووی ٧٦٪ی ڕیزبەندی (سەلامەت)</p>
+                  <p className="text-slate-300">
+                    {state.runArchive.length > 0
+                      ? `ڕاکردنە تۆمارکراوەکانت: ${state.runArchive.length} (${totalKmAll.toFixed(1)} کم)`
+                      : 'هێشتا هیچ ڕاکردنێک تۆمار نەکراوە بۆ ڕیزبەندکردن.'}
+                  </p>
                   <div className="font-bold text-cyan-300 pt-1">تیپی ٥ کەسی (#٧٥)</div>
                   <div className="font-mono-num text-lime-400 font-extrabold">{state.teamWeeklyKm} / ٥٠٠ کم</div>
                 </div>
 
                 <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-1.5">
-                  <div className="font-bold text-lime-300">ڕیزبەندی بەپێی هەوڵ (#٧٧)</div>
-                  {EFFORT_BOARD_KU.map((e) => (
-                    <div key={e.nameKu} className="flex justify-between text-[11px] text-slate-200">
-                      <span>{e.nameKu}</span>
-                      <span className="font-mono-num text-lime-400">{e.effortPct}% هەوڵ</span>
-                    </div>
-                  ))}
+                  <div className="font-bold text-lime-300">تۆماری هەوڵی کەسی (#٧٧)</div>
+                  <p className="text-[11px] text-slate-400">
+                    {state.runArchive.length > 0
+                      ? `کۆی گشتیی هەوڵی خۆت: ${totalKmAll.toFixed(1)} کم · ${state.willpowerScore}/١٠٠ ئیرادە`
+                      : 'هێشتا هیچ چالاکییەکی تۆمارکراو نییە.'}
+                  </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-1.5">
-                  <div className="font-bold text-sky-300">ڕاداری جەنگاوەرە نزیکەکان (#٨٣)</div>
-                  <p className="text-slate-300">• ٣ ڕاکەری بەرەبەیان لە دووری ٢ کم لە هەولێر</p>
+                  <div className="font-bold text-sky-300">ڕاکردن لە نەخشەی GPS (#٨٣)</div>
+                  <p className="text-slate-400">شوێنی ڕاکردنەکەت هەڵبژێرە و بە GPSی ڕاستەقینە دەست پێ بکە.</p>
                   <button
                     type="button"
                     onClick={onJumpToMap}
                     className="w-full py-1.5 rounded-lg bg-sky-400/15 border border-sky-400/40 text-sky-300 font-bold"
                   >
-                    کردنەوەی ڕکابەری زیندوو لە نەخشە (#٧٦)
+                    کردنەوەی نەخشەی GPS (#٧٦)
                   </button>
                 </div>
               </div>
@@ -462,7 +567,9 @@ export const TacticalCommunityTech: React.FC<TacticalCommunityTechProps> = ({
                 <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
                   <Mic className="w-4 h-4 text-red-400" /> شیکردنەوەی دەنگی هەناسە (#٨١) و گەڕانەوەی دڵ (#٩٤)
                 </h3>
-                <span className="font-mono-num font-bold text-amber-300">{breathLevel}% فشار</span>
+                <span className="font-mono-num font-bold text-amber-300">
+                  {breathLevel !== null ? `${breathLevel}% فشار` : 'نەپێوراوە'}
+                </span>
               </div>
               <div className="flex gap-2">
                 <button
@@ -518,7 +625,34 @@ export const TacticalCommunityTech: React.FC<TacticalCommunityTechProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setNoticeKu(`ئاگادارکردنەوەی SOS ئامادەکرا بۆ ${state.emergencyContactKu} (پۆتانەکان: 36.1911, 44.0091).`)}
+                  onClick={() => {
+                    const lastPt = state.activeRoute?.points?.[state.activeRoute.points.length - 1];
+                    const chosenLoc = state.selectedRunLocation;
+                    const contact = state.emergencyContactKu || 'کەسی متمانەپێکراو دیاری نەکراوە';
+                    if (lastPt) {
+                      setNoticeKu(
+                        `ئاگادارکردنەوەی SOS ئامادەکرا بۆ ${contact} (پۆتانە ڕاستەقینەکان: ${lastPt.lat.toFixed(4)}, ${lastPt.lon.toFixed(4)}).`
+                      );
+                      return;
+                    }
+                    if (chosenLoc) {
+                      setNoticeKu(
+                        `ئاگادارکردنەوەی SOS ئامادەکرا بۆ ${contact} (${chosenLoc.nameKu}: ${chosenLoc.lat.toFixed(4)}, ${chosenLoc.lng.toFixed(4)}).`
+                      );
+                      return;
+                    }
+                    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+                      navigator.geolocation.getCurrentPosition(
+                        (pos) =>
+                          setNoticeKu(
+                            `ئاگادارکردنەوەی SOS ئامادەکرا بۆ ${contact} (GPS: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}).`
+                          ),
+                        () => setNoticeKu('شوێنی GPS بەردەست نییە — تکایە مۆڵەتی GPS چالاک بکە.')
+                      );
+                      return;
+                    }
+                    setNoticeKu('شوێنی GPS بەردەست نییە.');
+                  }}
                   className="px-3.5 py-1.5 rounded-xl tactical-btn-danger font-extrabold"
                 >
                   ناردنی SOS
